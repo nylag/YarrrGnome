@@ -1,0 +1,14 @@
+# Build outputs
+/build/
+/out/
+/obj/
+
+# Vendored VST3 SDK (clone into external/vst3sdk per README)
+/external/
+
+# IDE / OS files
+.vs/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
