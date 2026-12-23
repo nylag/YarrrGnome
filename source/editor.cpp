@@ -1255,15 +1255,17 @@ private:
 class GnomeView : public CView {
 public:
     explicit GnomeView(const CRect& size) : CView(size) {
-        setMouseEnabled(true);
+        setMouseEnabled(false);
     }
 
     CLASS_METHODS_NOCOPY(GnomeView, CView)
 
     // Anger is the louder of the final output (post-master, post-shaper peak,
     // mapped over -36..0 dBFS) and the RAGE drive knob, so cranking RAGE always
-    // makes the gnome blow up even in quiet passages.
-    void setOutputLevel(float peak, float rageKnob) {
+    // makes the gnome blow up even in quiet passages. `balance` (0 = Yard 2,
+    // 1 = Yard 1) steers which side the axe swings at.
+    void setOutputLevel(float peak, float rageKnob, float balance) {
+        balance_ = std::clamp(balance, 0.f, 1.f);
         const float db = peak > 1e-5f ? 20.f * std::log10(peak) : -96.f;
         const float loud = std::clamp((db + 36.f) / 36.f, 0.f, 1.f);
         const float target = std::max(loud, std::clamp(rageKnob, 0.f, 1.f));
@@ -1323,8 +1325,9 @@ public:
     }
 
 private:
-    // At maximum output the gnome pulls out an axe and smashes a small brick
-    // pile stacked at the bottom-left of the view.
+    // At maximum output the gnome pulls out an axe and smashes a brick pile at
+    // its feet. The pile slides from the left (Balance = Yard 1) to the right
+    // (Balance = Yard 2), and the swing mirrors to follow it.
     void drawAxeAndBricks(CDrawContext* context, const CRect& r, CCoord figLeft,
                           CCoord figTop, float mix, float scale) {
         auto X = [&](float x) { return figLeft + x * scale; };
@@ -1335,10 +1338,14 @@ private:
         const uint8_t alpha = static_cast<uint8_t>(
             std::clamp(255.f * mix, 0.f, 255.f));
 
-        // Brick pile at the gnome's feet.
+        // 1 = Yard 1 (strike left), 0 = Yard 2 (strike right), 0.5 = straight down.
+        const float t = balance_;
+
+        // Brick pile at the gnome's feet, sliding with the balance.
         const CCoord brickW = 8.f * scale;
         const CCoord brickH = 4.f * scale;
-        const CCoord bx = r.left + 1.f;
+        const CCoord pileW = brickW * 2.f;
+        const CCoord bx = r.left + 2.f + (r.getWidth() - 4.f - pileW) * (1.f - t);
         const CCoord by = Y(44);
         auto drawBrick = [&](CCoord x, CCoord y, bool cracked) {
             context->setFillColor(CColor(150, 78, 52, alpha));
@@ -1355,27 +1362,30 @@ private:
         };
         drawBrick(bx, by, false);
         drawBrick(bx + brickW, by, false);
-        drawBrick(bx + 1.5f * scale, by - brickH, impact > 0.4f);
+        drawBrick(bx + (pileW - brickW) * 0.5f, by - brickH, impact > 0.4f);
 
-        // Chips flying off the top brick on impact.
+        // Chips flying off the top brick on impact, away from the gnome's center.
         if (impact > 0.4f) {
+            const float dir = (bx + pileW * 0.5f) < (r.left + r.right) * 0.5f ? -1.f : 1.f;
             context->setFillColor(CColor(190, 110, 74, alpha));
             for (int i = 0; i < 4; ++i) {
                 const CCoord dx = impact * static_cast<CCoord>(4 + i * 3) * scale;
                 const CCoord dy = impact * static_cast<CCoord>(5 + i * 3) * scale;
-                const CCoord cx = bx + (4.5f + static_cast<float>(i) * 3.5f) * scale - dx;
+                const CCoord cx = bx + (4.5f + static_cast<float>(i) * 3.5f) * scale + dir * dx;
                 const CCoord cy = by - (10.f + static_cast<float>(i) * 2.5f) * scale - dy;
                 context->drawRect(CRect(cx, cy, cx + 2.2f * scale, cy + 2.2f * scale), kDrawFilled);
             }
         }
 
-        // Axe swung from the gnome's hand on the left side, from raised
-        // (up-left) down onto the brick pile (left). Angles: 0 = right,
-        // 90 = down, 180 = left, 270 = up. Full length as soon as it appears;
-        // the fade-in is done with alpha.
-        const CCoord px = X(26);
+        // Axe swung from the hand on the side being struck: raised on that side,
+        // then down onto the pile. Angles: 0 = right, 90 = down, 180 = left,
+        // 270 = up. Full length as soon as it appears; the fade-in is done with
+        // alpha.
+        const CCoord px = X(26.f + 12.f * (1.f - t));
         const CCoord py = Y(33);
-        const float angleDeg = 230.f - 60.f * (0.5f + 0.5f * swing);
+        const float strikeDeg = 10.f + 160.f * t;
+        const float raisedDeg = strikeDeg + 60.f * (2.f * t - 1.f);
+        const float angleDeg = raisedDeg + (strikeDeg - raisedDeg) * (0.5f + 0.5f * swing);
         const float a = angleDeg * kPi / 180.f;
         const CCoord len = 24.f * scale;
         const CCoord ex = px + std::cos(a) * len;
@@ -1396,6 +1406,7 @@ private:
     float level_ = 0.f;
     float phase_ = 0.f;
     float bob_ = 0.f;
+    float balance_ = 0.5f;
 };
 
 // Group of gnomes in the header that hop left-to-right in proportion to one
@@ -1676,12 +1687,12 @@ void YarrrGnomeEditor::buildUI() {
     addGenerator(16, pAStartShape, pAEndShape, pAMorph, pAPhase, pABlank, kColorA, 0);
     addGenerator(620, pBStartShape, pBEndShape, pBMorph, pBPhase, pBBlank, kColorB, 1);
 
-    // Oscillator / Mix: balance knob and the angry output gnome at the top,
-    // pitch knobs below, and the JUMP / SCURRY / CAT randomization buttons
-    // along the bottom of the box.
-    addKnob(CRect(396, 132, 486, 226), pBalance, "1 / 2 Balance", kAccent);
-    gnome_ = new GnomeView(CRect(494, 128, 604, 240));
+    // Oscillator / Mix: the angry gnome fills the box as a background, with
+    // the balance knob, pitch knobs and the JUMP / SCURRY / CAT randomization
+    // buttons drawn on top. The axe side follows the 1/2 Balance.
+    gnome_ = new GnomeView(CRect(396, 126, 604, 416));
     frame->addView(gnome_);
+    addKnob(CRect(396, 132, 486, 226), pBalance, "1 / 2 Balance", kAccent);
     addKnob(CRect(396, 244, 447, 336), pCoarse, "Coarse");
     addKnob(CRect(448, 244, 499, 336), pFine, "Fine");
     addKnob(CRect(500, 244, 551, 336), pUnison, "Unison");
@@ -1788,7 +1799,9 @@ void YarrrGnomeEditor::refreshControls() {
     if (typedController_) typedController_->consumeOutputPeaks(peakL, peakR);
     const float masterPeak = std::max(peakL, peakR);
     if (vuMeter_) vuMeter_->update(peakL, peakR);
-    if (gnome_) gnome_->setOutputLevel(masterPeak, static_cast<float>(currentParams_.get(pOutputDrive)));
+    if (gnome_) gnome_->setOutputLevel(masterPeak,
+                                       static_cast<float>(currentParams_.get(pOutputDrive)),
+                                       static_cast<float>(currentParams_.get(pBalance)));
     for (auto* group : gnomeGroups_) {
         if (group) group->tick();
     }
