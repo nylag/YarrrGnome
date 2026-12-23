@@ -57,6 +57,7 @@ private:
     std::vector<duieditor::ToggleButton*> toggleButtons_;
     std::vector<duieditor::PencilEditor*> pencilEditors_;
     duieditor::Fader* masterFader_ = nullptr;
+    duieditor::Fader* balanceFader_ = nullptr;
     duieditor::VuMeter* vuMeter_ = nullptr;
     duieditor::WaveScope* scope_ = nullptr;
     duieditor::OutputScope* outputScope_ = nullptr;

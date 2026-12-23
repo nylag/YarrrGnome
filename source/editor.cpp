@@ -814,13 +814,18 @@ private:
 
 class Fader : public CControl {
 public:
+    enum class Orientation { kVertical, kHorizontal };
+
     Fader(const CRect& size, EditController* controller, ParamID id,
-          const std::string& label, CColor accent)
+          const std::string& label, CColor accent,
+          Orientation orientation = Orientation::kVertical, bool inverted = false)
     : CControl(size, nullptr, static_cast<int32_t>(id))
     , controller_(controller)
     , id_(id)
     , label_(label)
-    , accent_(accent) {
+    , accent_(accent)
+    , orientation_(orientation)
+    , inverted_(inverted) {
         setMin(0.f);
         setMax(1.f);
         setDefaultValue(static_cast<float>(plainToNormalized(id, paramInfo(id).defaultPlain)));
@@ -833,44 +838,11 @@ public:
         const CRect r = getViewSize();
         context->setFillColor(kPanel);
         context->drawRect(r, kDrawFilled);
-
-        context->setFont(fontLabel);
-        context->setFontColor(kDimText);
-        context->drawString(label_.c_str(), CRect(r.left, r.top + 1, r.right, r.top + 15), kCenterText);
-
-        const CRect tr = trackRect();
-        context->setFillColor(CColor(38, 46, 59));
-        context->drawRect(tr, kDrawFilled);
-        context->setFrameColor(kTrack);
-        context->setLineWidth(1.f);
-        context->drawRect(tr, kDrawStroked);
-
-        for (int i = 0; i <= 4; ++i) {
-            const CCoord y = tr.bottom - tr.getHeight() * static_cast<float>(i) / 4.f;
-            context->setFrameColor(CColor(48, 58, 74));
-            context->setLineWidth(1.f);
-            context->drawLine(CPoint(tr.right + 3, y), CPoint(tr.right + 9, y));
+        if (orientation_ == Orientation::kHorizontal) {
+            drawHorizontal(context, r);
+        } else {
+            drawVertical(context, r);
         }
-
-        const float t = std::clamp(getValue(), 0.f, 1.f);
-        const CCoord handleY = tr.bottom - tr.getHeight() * t;
-        if (t > 0.001f) {
-            context->setFillColor(CColor(accent_.red, accent_.green, accent_.blue, 150));
-            context->drawRect(CRect(tr.left + 1, handleY, tr.right - 1, tr.bottom - 1), kDrawFilled);
-        }
-        CRect handle(tr.left - 10, handleY - 5, tr.right + 10, handleY + 5);
-        context->setFillColor(kText);
-        context->drawRect(handle, kDrawFilled);
-        context->setFrameColor(accent_);
-        context->setLineWidth(1.5f);
-        context->drawRect(handle, kDrawStroked);
-
-        const double plain = normalizedToPlain(id_, static_cast<double>(t));
-        const std::string valueText = formatParamValue(id_, plain);
-        context->setFont(fontValue);
-        context->setFontColor(kText);
-        context->drawString(valueText.c_str(), CRect(r.left, r.bottom - 15, r.right, r.bottom - 1), kCenterText);
-
         if (isEditing()) {
             context->setFrameColor(accent_);
             context->setLineWidth(1.f);
@@ -882,7 +854,8 @@ public:
         if (event.buttonState.isLeft()) {
             if (!isEditing()) beginEdit();
             dragStartValue_ = getValue();
-            setFromY(event.mousePosition.y);
+            if (orientation_ == Orientation::kHorizontal) setFromX(event.mousePosition.x);
+            else setFromY(event.mousePosition.y);
             event.consumed = true;
         } else if (event.buttonState.isRight()) {
             resetToDefault();
@@ -892,7 +865,8 @@ public:
 
     void onMouseMoveEvent(MouseMoveEvent& event) override {
         if (isEditing() && event.buttonState.has(MouseButton::Left)) {
-            setFromY(event.mousePosition.y);
+            if (orientation_ == Orientation::kHorizontal) setFromX(event.mousePosition.x);
+            else setFromY(event.mousePosition.y);
             event.consumed = true;
         }
     }
@@ -950,16 +924,115 @@ public:
     }
 
 private:
+    void drawVertical(CDrawContext* context, const CRect& r) {
+        context->setFont(fontLabel);
+        context->setFontColor(kDimText);
+        context->drawString(label_.c_str(), CRect(r.left, r.top + 1, r.right, r.top + 15), kCenterText);
+
+        const CRect tr = trackRect();
+        context->setFillColor(CColor(38, 46, 59));
+        context->drawRect(tr, kDrawFilled);
+        context->setFrameColor(kTrack);
+        context->setLineWidth(1.f);
+        context->drawRect(tr, kDrawStroked);
+
+        for (int i = 0; i <= 4; ++i) {
+            const CCoord y = tr.bottom - tr.getHeight() * static_cast<float>(i) / 4.f;
+            context->setFrameColor(CColor(48, 58, 74));
+            context->setLineWidth(1.f);
+            context->drawLine(CPoint(tr.right + 3, y), CPoint(tr.right + 9, y));
+        }
+
+        const float t = std::clamp(getValue(), 0.f, 1.f);
+        const CCoord handleY = tr.bottom - tr.getHeight() * t;
+        if (t > 0.001f) {
+            context->setFillColor(CColor(accent_.red, accent_.green, accent_.blue, 150));
+            context->drawRect(CRect(tr.left + 1, handleY, tr.right - 1, tr.bottom - 1), kDrawFilled);
+        }
+        CRect handle(tr.left - 10, handleY - 5, tr.right + 10, handleY + 5);
+        context->setFillColor(kText);
+        context->drawRect(handle, kDrawFilled);
+        context->setFrameColor(accent_);
+        context->setLineWidth(1.5f);
+        context->drawRect(handle, kDrawStroked);
+
+        const double plain = normalizedToPlain(id_, static_cast<double>(t));
+        const std::string valueText = formatParamValue(id_, plain);
+        context->setFont(fontValue);
+        context->setFontColor(kText);
+        context->drawString(valueText.c_str(), CRect(r.left, r.bottom - 15, r.right, r.bottom - 1), kCenterText);
+    }
+
+    // Horizontal strip fader: value readout above, end labels at the track
+    // ends ("1" left, "2" right), accent fill from the center to the handle.
+    void drawHorizontal(CDrawContext* context, const CRect& r) {
+        const CRect tr = trackRect();
+        const float t = std::clamp(getValue(), 0.f, 1.f);
+
+        const double plain = normalizedToPlain(id_, static_cast<double>(t));
+        context->setFont(fontValue);
+        context->setFontColor(kText);
+        context->drawString(formatParamValue(id_, plain).c_str(),
+                            CRect(r.left, r.top, r.right, r.top + 12), kCenterText);
+
+        context->setFont(fontLabel);
+        context->setFontColor(kDimText);
+        context->drawString("1", CRect(r.left, tr.top - 4, tr.left - 2, tr.bottom + 4), kRightText);
+        context->drawString("2", CRect(tr.right + 2, tr.top - 4, r.right, tr.bottom + 4), kLeftText);
+
+        context->setFillColor(CColor(38, 46, 59));
+        context->drawRect(tr, kDrawFilled);
+        context->setFrameColor(kTrack);
+        context->setLineWidth(1.f);
+        context->drawRect(tr, kDrawStroked);
+
+        const CCoord hx = handleX();
+        const CCoord cx = (tr.left + tr.right) * 0.5f;
+        if (std::abs(hx - cx) > 0.5f) {
+            context->setFillColor(CColor(accent_.red, accent_.green, accent_.blue, 150));
+            context->drawRect(CRect(std::min(hx, cx), tr.top + 1, std::max(hx, cx), tr.bottom - 1),
+                              kDrawFilled);
+        }
+        context->setFrameColor(CColor(64, 78, 96));
+        context->setLineWidth(1.f);
+        context->drawLine(CPoint(cx, tr.top - 2), CPoint(cx, tr.bottom + 2));
+
+        CRect handle(hx - 3, tr.top - 4, hx + 3, tr.bottom + 4);
+        context->setFillColor(kText);
+        context->drawRect(handle, kDrawFilled);
+        context->setFrameColor(accent_);
+        context->setLineWidth(1.5f);
+        context->drawRect(handle, kDrawStroked);
+    }
+
     CRect trackRect() const {
         const CRect r = getViewSize();
+        if (orientation_ == Orientation::kHorizontal) {
+            return CRect(r.left + 16.f, r.top + 14.f, r.right - 16.f, r.top + 22.f);
+        }
         const CCoord cx = (r.left + r.right) * 0.5f;
         return CRect(cx - 5.f, r.top + 18.f, cx + 5.f, r.bottom - 18.f);
+    }
+
+    CCoord handleX() const {
+        const CRect tr = trackRect();
+        const float t = std::clamp(getValue(), 0.f, 1.f);
+        return inverted_ ? tr.right - tr.getWidth() * t : tr.left + tr.getWidth() * t;
     }
 
     void setFromY(CCoord y) {
         const CRect tr = trackRect();
         const float t = std::clamp(static_cast<float>((tr.bottom - y) / tr.getHeight()), 0.f, 1.f);
         setValue(t);
+        valueChanged();
+        invalid();
+    }
+
+    void setFromX(CCoord x) {
+        const CRect tr = trackRect();
+        float t = static_cast<float>((x - tr.left) / tr.getWidth());
+        if (inverted_) t = 1.f - t;
+        setValue(std::clamp(t, 0.f, 1.f));
         valueChanged();
         invalid();
     }
@@ -976,6 +1049,8 @@ private:
     ParamID id_;
     std::string label_;
     CColor accent_;
+    Orientation orientation_;
+    bool inverted_;
     float dragStartValue_ = 0.f;
 };
 
@@ -1500,25 +1575,27 @@ public:
 
         const CRect panels[] = {
             {16, 102, 380, 416},     // Yard 1
-            {388, 102, 612, 416},    // Oscillator / Mix
+            {388, 102, 612, 416},    // Oscillator / Mix (untitled: the gnome fills it)
             {620, 102, 984, 416},    // Yard 2
             {16, 422, 380, 586},     // LFO 1
-            {388, 422, 612, 586},    // Amp Envelope
+            {388, 470, 612, 586},    // Amp Envelope
             {620, 422, 984, 586},    // LFO 2
             {16, 592, 612, 754},     // Cat (filter)
-            {620, 592, 984, 754}     // Output
+            {620, 592, 984, 754},    // Output
+            {388, 422, 612, 466}     // Randomize buttons pane
         };
         const char* titles[] = {
-            "YARD 1", "OSCILLATOR / MIX", "YARD 2",
+            "YARD 1", "", "YARD 2",
             "LFO 1", "AMP ENVELOPE", "LFO 2",
-            "CAT", "OUTPUT"
+            "CAT", "OUTPUT", ""
         };
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < 9; ++i) {
             context->setFillColor(kPanel);
             context->drawRect(panels[i], kDrawFilled);
             context->setFrameColor(kPanelBorder);
             context->setLineWidth(1.f);
             context->drawRect(panels[i], kDrawStroked);
+            if (titles[i][0] == '\0') continue;
             context->setFont(fontSection);
             context->setFontColor(i < 3 ? kAccent : kText);
             context->drawString(titles[i],
@@ -1575,6 +1652,7 @@ YarrrGnomeEditor::~YarrrGnomeEditor() {
     toggleButtons_.clear();
     pencilEditors_.clear();
     masterFader_ = nullptr;
+    balanceFader_ = nullptr;
     vuMeter_ = nullptr;
     scope_ = nullptr;
     outputScope_ = nullptr;
@@ -1598,6 +1676,7 @@ void PLUGIN_API YarrrGnomeEditor::close() {
     toggleButtons_.clear();
     pencilEditors_.clear();
     masterFader_ = nullptr;
+    balanceFader_ = nullptr;
     vuMeter_ = nullptr;
     scope_ = nullptr;
     outputScope_ = nullptr;
@@ -1687,21 +1766,27 @@ void YarrrGnomeEditor::buildUI() {
     addGenerator(16, pAStartShape, pAEndShape, pAMorph, pAPhase, pABlank, kColorA, 0);
     addGenerator(620, pBStartShape, pBEndShape, pBMorph, pBPhase, pBBlank, kColorB, 1);
 
-    // Oscillator / Mix: the angry gnome fills the box as a background, with
-    // the balance knob, pitch knobs and the JUMP / SCURRY / CAT randomization
-    // buttons drawn on top. The axe side follows the 1/2 Balance.
-    gnome_ = new GnomeView(CRect(396, 126, 604, 416));
+    // Oscillator / Mix: the angry gnome fills the box as a background, with a
+    // horizontal 1/2 Balance fader across the top and the pitch knobs on top.
+    // The axe side follows the 1/2 Balance. The panel has no title so the
+    // gnome gets the full box.
+    gnome_ = new GnomeView(CRect(396, 102, 604, 416));
     frame->addView(gnome_);
-    addKnob(CRect(396, 132, 486, 226), pBalance, "1 / 2 Balance", kAccent);
+    balanceFader_ = new Fader(CRect(396, 104, 604, 130), controller, pBalance,
+                              "1 / 2 Balance", kAccent, Fader::Orientation::kHorizontal, true);
+    frame->addView(balanceFader_);
     addKnob(CRect(396, 244, 447, 336), pCoarse, "Coarse");
     addKnob(CRect(448, 244, 499, 336), pFine, "Fine");
     addKnob(CRect(500, 244, 551, 336), pUnison, "Unison");
     addKnob(CRect(552, 244, 603, 336), pUnisonDetune, "Spread");
-    frame->addView(new ActionButton(CRect(422, 380, 474, 406), "JUMP", kColorA,
+
+    // Randomize buttons live in their own small pane between OSC/MIX and the
+    // amp envelope.
+    frame->addView(new ActionButton(CRect(396, 432, 464, 458), "JUMP", kColorA,
                                     [this]() { randomizeJump(); }));
-    frame->addView(new ActionButton(CRect(478, 380, 538, 406), "SCURRY", kAccent,
+    frame->addView(new ActionButton(CRect(468, 432, 532, 458), "SCURRY", kAccent,
                                     [this]() { randomizeScurry(); }));
-    frame->addView(new ActionButton(CRect(542, 380, 586, 406), "CAT", kColorB,
+    frame->addView(new ActionButton(CRect(536, 432, 604, 458), "CAT", kColorB,
                                     [this]() { randomizeCat(); }));
 
     // LFO 1 & LFO 2: second row, with explicit destination labels matching the
@@ -1743,12 +1828,12 @@ void YarrrGnomeEditor::buildUI() {
     addKnob(CRect(322, 688, 452, 752), pFilterSustain, "F Sustain");
     addKnob(CRect(462, 688, 592, 752), pFilterRelease, "F Release");
 
-    // Amp envelope: middle column, between the LFOs.
-    addKnob(CRect(396, 476, 437, 566), pAmpAttack, "Attack");
-    addKnob(CRect(439, 476, 480, 566), pAmpDecay, "Decay");
-    addKnob(CRect(482, 476, 523, 566), pAmpSustain, "Sustain");
-    addKnob(CRect(525, 476, 566, 566), pAmpRelease, "Release");
-    addKnob(CRect(568, 476, 604, 566), pVelToAmp, "Vel Amp");
+    // Amp envelope: middle column, below the randomize pane.
+    addKnob(CRect(396, 496, 437, 582), pAmpAttack, "Attack");
+    addKnob(CRect(439, 496, 480, 582), pAmpDecay, "Decay");
+    addKnob(CRect(482, 496, 523, 582), pAmpSustain, "Sustain");
+    addKnob(CRect(525, 496, 566, 582), pAmpRelease, "Release");
+    addKnob(CRect(568, 496, 604, 582), pVelToAmp, "Vel Amp");
 
     // OUTPUT: bottom-right. Master fader, stereo peak-hold VU, real-time output
     // scope, end-of-chain wave shaper (RAGE + Soft/Hard/Fold), and the
@@ -1794,6 +1879,7 @@ void YarrrGnomeEditor::refreshControls() {
     for (auto* pencil : pencilEditors_) pencil->syncFromController();
     if (scope_) scope_->syncCustomFromController(typedController_);
     if (masterFader_) masterFader_->syncFromController();
+    if (balanceFader_) balanceFader_->syncFromController();
     float peakL = 0.f;
     float peakR = 0.f;
     if (typedController_) typedController_->consumeOutputPeaks(peakL, peakR);

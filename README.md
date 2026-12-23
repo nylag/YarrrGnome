@@ -35,7 +35,7 @@ Yarrr Gnome is an independent fork of Yard Gnomes (itself a fork of DualMorph) w
 
 The custom 1000×772 VSTGUI panel is arranged in a three-column grid under a live waveform preview scope and above a footer credit line:
 
-- **Row 1:** `YARD 1` | `OSCILLATOR / MIX` | `YARD 2` — each yard has its 8-gnome group at the top, then its own output scope, the shape rows (including `Custom`), Morph / Start Phase / Blank knobs, and its own inline pencil editor with a Reset button. The middle box has the angry output gnome as its background, with the Balance knob, the pitch/unison knobs, and the `JUMP` / `SCURRY` / `CAT` buttons drawn on top.
+- **Row 1:** `YARD 1` | `OSCILLATOR / MIX` | `YARD 2` — each yard has its 8-gnome group at the top, then its own output scope, the shape rows (including `Custom`), Morph / Start Phase / Blank knobs, and its own inline pencil editor with a Reset button. The middle box is untitled so the angry output gnome can fill it as a background, with the horizontal `1 / 2 Balance` fader across the top and the pitch/unison knobs on top. The `JUMP` / `SCURRY` / `CAT` buttons live in their own small pane between that box and the amp envelope.
 - **Row 2:** `LFO 1` | `AMP ENVELOPE` | `LFO 2` — each LFO has shape/sync buttons, the seven labeled destination knobs, and the routing legend covering osc pitch, filter cutoff, amp level, generator morph, Yard 1/2 mix, and Mod Wheel depth scaling.
 - **Row 3:** `CAT` (the filter stage, titled to match the `CAT` randomize button, with `KEY TRACKING INVERT`) | `OUTPUT`.
 
