@@ -21,9 +21,6 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr int kEditorWidth = 1000;
 constexpr int kEditorHeight = 772;
-// Rows 2 and 3 sit below the taller generator row, shifted by this amount
-// from their original coordinates.
-constexpr int kRowShift = 60;
 
 const CColor kBackground(18, 22, 29);
 const CColor kPanel(27, 33, 43);
@@ -1250,11 +1247,13 @@ public:
 
     CLASS_METHODS_NOCOPY(GnomeView, CView)
 
-    // Eyes glow redder with louder final output (post-master, post-shaper peak);
-    // the gnome also hops higher and faster as the output gets louder.
-    void setOutputLevel(float peak) {
+    // Anger is the louder of the final output (post-master, post-shaper peak,
+    // mapped over -36..0 dBFS) and the RAGE drive knob, so cranking RAGE always
+    // makes the gnome blow up even in quiet passages.
+    void setOutputLevel(float peak, float rageKnob) {
         const float db = peak > 1e-5f ? 20.f * std::log10(peak) : -96.f;
-        const float target = std::clamp((db + 48.f) / 48.f, 0.f, 1.f);
+        const float loud = std::clamp((db + 36.f) / 36.f, 0.f, 1.f);
+        const float target = std::max(loud, std::clamp(rageKnob, 0.f, 1.f));
         const float previous = level_;
         level_ = std::max(target, level_ * 0.86f);
         if (level_ < 0.001f) level_ = 0.f;
@@ -1276,10 +1275,10 @@ public:
         const CCoord baseTop = r.bottom - 2.f - figH;
 
         const float g = std::clamp(level_, 0.f, 1.f);
-        // Explosion ramps in over the top 40% of the level range; the axe is
-        // drawn at the very top of the range.
-        const float rage = std::clamp((g - 0.6f) / 0.4f, 0.f, 1.f);
-        const float axeMix = std::clamp((g - 0.88f) / 0.12f, 0.f, 1.f);
+        // Explosion ramps in from 45% anger; the axe comes out from 70% and is
+        // fully drawn at 90%.
+        const float rage = std::clamp((g - 0.45f) / 0.35f, 0.f, 1.f);
+        const float axeMix = std::clamp((g - 0.7f) / 0.2f, 0.f, 1.f);
 
         // The gnome shakes harder the more it explodes, and stops hopping once
         // it is busy smashing.
@@ -1319,6 +1318,8 @@ private:
 
         const float swing = std::sin(phase_ * 0.6f);       // -1 raised .. +1 down
         const float impact = std::clamp((swing - 0.35f) / 0.65f, 0.f, 1.f);
+        const uint8_t alpha = static_cast<uint8_t>(
+            std::clamp(255.f * mix, 0.f, 255.f));
 
         // Brick pile.
         constexpr CCoord brickW = 11.f;
@@ -1326,13 +1327,13 @@ private:
         const CCoord bx = r.left + 1.f;
         const CCoord by = r.bottom - 1.f;
         auto drawBrick = [&](CCoord x, CCoord y, bool cracked) {
-            context->setFillColor(CColor(150, 78, 52));
+            context->setFillColor(CColor(150, 78, 52, alpha));
             context->drawRect(CRect(x, y - brickH, x + brickW, y), kDrawFilled);
-            context->setFrameColor(CColor(96, 48, 32));
+            context->setFrameColor(CColor(96, 48, 32, alpha));
             context->setLineWidth(1.f);
             context->drawRect(CRect(x, y - brickH, x + brickW, y), kDrawStroked);
             if (cracked) {
-                context->setFrameColor(CColor(20, 16, 14));
+                context->setFrameColor(CColor(20, 16, 14, alpha));
                 context->drawLine(CPoint(x + 3, y - brickH), CPoint(x + 5, y - 2));
                 context->drawLine(CPoint(x + 5, y - 2), CPoint(x + 2, y));
                 context->drawLine(CPoint(x + 7, y - brickH), CPoint(x + 8, y - 3));
@@ -1344,7 +1345,7 @@ private:
 
         // Chips flying off the top brick on impact.
         if (impact > 0.4f) {
-            context->setFillColor(CColor(190, 110, 74));
+            context->setFillColor(CColor(190, 110, 74, alpha));
             for (int i = 0; i < 4; ++i) {
                 const CCoord dx = impact * static_cast<CCoord>(4 + i * 3);
                 const CCoord dy = impact * static_cast<CCoord>(5 + i * 3);
@@ -1355,22 +1356,23 @@ private:
 
         // Axe swung from the gnome's hand on the left side, from raised
         // (up-left) down onto the brick pile (left). Angles: 0 = right,
-        // 90 = down, 180 = left, 270 = up.
+        // 90 = down, 180 = left, 270 = up. Full length as soon as it appears;
+        // the fade-in is done with alpha.
         const CCoord px = X(20);
         const CCoord py = Y(33);
         const float angleDeg = 230.f - 60.f * (0.5f + 0.5f * swing);
         const float a = angleDeg * kPi / 180.f;
-        const CCoord len = 18.f * mix;
+        const CCoord len = 18.f;
         const CCoord ex = px + std::cos(a) * len;
         const CCoord ey = py + std::sin(a) * len;
-        context->setFrameColor(CColor(120, 82, 46));
+        context->setFrameColor(CColor(120, 82, 46, alpha));
         context->setLineWidth(2.f);
         context->drawLine(CPoint(px, py), CPoint(ex, ey));
         const CCoord hx = std::cos(a + kPi * 0.5f) * 4.f;
         const CCoord hy = std::sin(a + kPi * 0.5f) * 4.f;
-        context->setFillColor(CColor(190, 200, 210));
+        context->setFillColor(CColor(190, 200, 210, alpha));
         context->drawRect(CRect(ex - hx - 2, ey - hy - 2, ex + hx + 2, ey + hy + 2), kDrawFilled);
-        context->setFrameColor(CColor(120, 130, 140));
+        context->setFrameColor(CColor(120, 130, 140, alpha));
         context->setLineWidth(1.f);
         context->drawRect(CRect(ex - hx - 2, ey - hy - 2, ex + hx + 2, ey + hy + 2), kDrawStroked);
     }
@@ -1470,18 +1472,19 @@ public:
         context->drawRect(r, kDrawFilled);
 
         const CRect panels[] = {
-            {16, 142, 386, 416},     // Yard 1
-            {394, 142, 764, 416},    // Yard 2
-            {772, 142, 984, 416},    // Oscillator / Mix
-            {16, 362 + kRowShift, 492, 526 + kRowShift},     // LFO 1
-            {508, 362 + kRowShift, 984, 526 + kRowShift},    // LFO 2
-            {16, 532 + kRowShift, 500, 694 + kRowShift},     // Filter
-            {510, 532 + kRowShift, 716, 694 + kRowShift},    // Amp Envelope
-            {726, 532 + kRowShift, 984, 694 + kRowShift}     // Output
+            {16, 102, 380, 416},     // Yard 1
+            {388, 102, 612, 416},    // Oscillator / Mix
+            {620, 102, 984, 416},    // Yard 2
+            {16, 422, 380, 586},     // LFO 1
+            {388, 422, 612, 586},    // Amp Envelope
+            {620, 422, 984, 586},    // LFO 2
+            {16, 592, 612, 754},     // Cat (filter)
+            {620, 592, 984, 754}     // Output
         };
         const char* titles[] = {
-            "YARD 1", "YARD 2", "OSCILLATOR / MIX",
-            "LFO 1", "LFO 2", "FILTER", "AMP ENVELOPE", "OUTPUT"
+            "YARD 1", "OSCILLATOR / MIX", "YARD 2",
+            "LFO 1", "AMP ENVELOPE", "LFO 2",
+            "CAT", "OUTPUT"
         };
         for (int i = 0; i < 8; ++i) {
             context->setFillColor(kPanel);
@@ -1499,24 +1502,23 @@ public:
 
         context->setFont(fontLabel);
         context->setFontColor(kDimText);
-        context->drawString("START", CRect(24, 210, 62, 232), kLeftText);
-        context->drawString("START", CRect(402, 210, 440, 232), kLeftText);
-        context->drawString("END", CRect(24, 238, 62, 260), kLeftText);
-        context->drawString("END", CRect(402, 238, 440, 260), kLeftText);
-        context->drawString("SHAPE", CRect(30, 400 + kRowShift, 88, 422 + kRowShift), kLeftText);
-        context->drawString("SHAPE", CRect(522, 400 + kRowShift, 580, 422 + kRowShift), kLeftText);
+        context->drawString("START", CRect(24, 212, 62, 234), kLeftText);
+        context->drawString("START", CRect(628, 212, 666, 234), kLeftText);
+        context->drawString("END", CRect(24, 240, 62, 262), kLeftText);
+        context->drawString("END", CRect(628, 240, 666, 262), kLeftText);
+        context->drawString("SHAPE", CRect(24, 458, 82, 480), kLeftText);
+        context->drawString("SHAPE", CRect(628, 458, 686, 480), kLeftText);
 
         // Explicit LFO routing legends: destinations are defined in the LFO
         // panels so the six depth knobs are self-explanatory.
         static const char* const kRouteLine1 =
-            "ROUTES -> Pitch: osc pitch | Filter: cutoff | Amp: amp level";
+            "ROUTES -> Pitch: osc pitch | Filter: cutoff | Amp: level";
         static const char* const kRouteLine2 =
-            "Morph 1/2: generator morph | Balance: 1/2 mix | Mod Wheel scales depth";
+            "Morph 1/2: gen morph | Balance: 1/2 mix | Mod Wheel: depth";
         for (int lfo = 0; lfo < 2; ++lfo) {
-            const CCoord left = panels[3 + lfo].left + 62;
-            const CCoord right = panels[3 + lfo].right - 8;
-            context->drawString(kRouteLine1, CRect(left, 366 + kRowShift, right, 380 + kRowShift), kLeftText);
-            context->drawString(kRouteLine2, CRect(left, 380 + kRowShift, right, 394 + kRowShift), kLeftText);
+            const CRect& p = panels[3 + lfo * 2];
+            context->drawString(kRouteLine1, CRect(p.left + 62, 426, p.right - 8, 440), kLeftText);
+            context->drawString(kRouteLine2, CRect(p.left + 8, 440, p.right - 8, 454), kLeftText);
         }
 
         // Footer strip: build/version credit line.
@@ -1598,23 +1600,7 @@ void YarrrGnomeEditor::buildUI() {
     if (!frame) return;
     frame->addView(new BackgroundView(CRect(0, 0, kEditorWidth, kEditorHeight)));
 
-    // Header strip, left to right: two 8-gnome groups (Yard 1 with red hats,
-    // Yard 2 with blue hats) aligned above their generator panels, the
-    // JUMP / SCURRY / CAT randomization buttons, and the red-eyed output gnome
-    // at the top-right.
-    gnomeGroups_[0] = new JumpGnomeGroup(CRect(16, 2, 386, 46), typedController_, 0, kHatRed);
-    frame->addView(gnomeGroups_[0]);
-    gnomeGroups_[1] = new JumpGnomeGroup(CRect(394, 2, 764, 46), typedController_, 1, kHatBlue);
-    frame->addView(gnomeGroups_[1]);
-    frame->addView(new ActionButton(CRect(772, 12, 822, 36), "JUMP", kColorA,
-                                    [this]() { randomizeJump(); }));
-    frame->addView(new ActionButton(CRect(826, 12, 878, 36), "SCURRY", kAccent,
-                                    [this]() { randomizeScurry(); }));
-    frame->addView(new ActionButton(CRect(882, 12, 916, 36), "CAT", kColorB,
-                                    [this]() { randomizeCat(); }));
-    gnome_ = new GnomeView(CRect(924, 0, 996, 46));
-    frame->addView(gnome_);
-    scope_ = new WaveScope(CRect(16, 48, 984, 136), controller, &currentParams_);
+    scope_ = new WaveScope(CRect(16, 8, 984, 96), controller, &currentParams_);
     frame->addView(scope_);
 
     auto addKnob = [&](const CRect& rect, ParamID id, const char* label, CColor accent = kAccent) {
@@ -1642,105 +1628,120 @@ void YarrrGnomeEditor::buildUI() {
     auto addGenerator = [&](int panelLeft, ParamID startShape, ParamID endShape,
                             ParamID morph, ParamID phase, ParamID blank,
                             CColor accent, int gen) {
-        genScopes_[gen] = new GeneratorScope(CRect(panelLeft + 8, 168, panelLeft + 362, 206),
+        // Gnome group (red hats for Yard 1, blue for Yard 2) above the scope.
+        gnomeGroups_[gen] = new JumpGnomeGroup(CRect(panelLeft + 8, 128, panelLeft + 356, 168),
+                                               typedController_, gen, gen == 0 ? kHatRed : kHatBlue);
+        frame->addView(gnomeGroups_[gen]);
+        genScopes_[gen] = new GeneratorScope(CRect(panelLeft + 8, 172, panelLeft + 356, 206),
                                              typedController_, gen, "", accent);
         frame->addView(genScopes_[gen]);
 
         const CCoord bx = panelLeft + 58;
-        addShapeButtons(bx, 210, startShape, 6, kGenShapeLabels, accent, 37, 39);
-        addShapeButtons(bx, 238, endShape, 6, kGenShapeLabels, accent, 37, 39);
+        addShapeButtons(bx, 212, startShape, 6, kGenShapeLabels, accent, 37, 39);
+        addShapeButtons(bx, 240, endShape, 6, kGenShapeLabels, accent, 37, 39);
         auto addCustomButton = [&](int y, ParamID id) {
             auto* btn = new ShapeButton(CRect(bx + 234, y, bx + 282, y + 22),
                                         controller, id, kCustom, "Custom", accent);
             frame->addView(btn);
             shapeButtons_.push_back(btn);
         };
-        addCustomButton(210, startShape);
-        addCustomButton(238, endShape);
+        addCustomButton(212, startShape);
+        addCustomButton(240, endShape);
 
         const CCoord kx = panelLeft + 8;
-        addKnob(CRect(kx, 266, kx + 70, 410), morph, "Morph", accent);
-        addKnob(CRect(kx + 72, 266, kx + 142, 410), phase, "Start Phase", accent);
-        addKnob(CRect(kx + 144, 266, kx + 214, 410), blank, "Blank", accent);
-        auto* pencil = new PencilEditor(CRect(panelLeft + 228, 266, panelLeft + 360, 410),
+        addKnob(CRect(kx, 268, kx + 70, 410), morph, "Morph", accent);
+        addKnob(CRect(kx + 72, 268, kx + 142, 410), phase, "Start Phase", accent);
+        addKnob(CRect(kx + 144, 268, kx + 214, 410), blank, "Blank", accent);
+        auto* pencil = new PencilEditor(CRect(panelLeft + 228, 268, panelLeft + 356, 410),
                                         typedController_, gen);
         frame->addView(pencil);
         pencilEditors_.push_back(pencil);
     };
     addGenerator(16, pAStartShape, pAEndShape, pAMorph, pAPhase, pABlank, kColorA, 0);
-    addGenerator(394, pBStartShape, pBEndShape, pBMorph, pBPhase, pBBlank, kColorB, 1);
+    addGenerator(620, pBStartShape, pBEndShape, pBMorph, pBPhase, pBBlank, kColorB, 1);
 
-    // Oscillator / Mix
-    addKnob(CRect(828, 180, 928, 268), pBalance, "Yard 1 / 2 Balance", kAccent);
-    addKnob(CRect(781, 296, 828, 400), pCoarse, "Coarse");
-    addKnob(CRect(830, 296, 877, 400), pFine, "Fine");
-    addKnob(CRect(879, 296, 926, 400), pUnison, "Unison");
-    addKnob(CRect(928, 296, 975, 400), pUnisonDetune, "Spread");
+    // Oscillator / Mix: balance knob and the angry output gnome at the top,
+    // pitch knobs below, and the JUMP / SCURRY / CAT randomization buttons
+    // along the bottom of the box.
+    addKnob(CRect(396, 132, 486, 226), pBalance, "1 / 2 Balance", kAccent);
+    gnome_ = new GnomeView(CRect(532, 130, 604, 176));
+    frame->addView(gnome_);
+    addKnob(CRect(396, 244, 447, 336), pCoarse, "Coarse");
+    addKnob(CRect(448, 244, 499, 336), pFine, "Fine");
+    addKnob(CRect(500, 244, 551, 336), pUnison, "Unison");
+    addKnob(CRect(552, 244, 603, 336), pUnisonDetune, "Spread");
+    frame->addView(new ActionButton(CRect(422, 380, 474, 406), "JUMP", kColorA,
+                                    [this]() { randomizeJump(); }));
+    frame->addView(new ActionButton(CRect(478, 380, 538, 406), "SCURRY", kAccent,
+                                    [this]() { randomizeScurry(); }));
+    frame->addView(new ActionButton(CRect(542, 380, 586, 406), "CAT", kColorB,
+                                    [this]() { randomizeCat(); }));
 
     // LFO 1 & LFO 2: second row, with explicit destination labels matching the
     // routing legend drawn in each panel header.
     auto addLfo = [&](int x0, ParamID rate, ParamID shape, ParamID sync,
                       ParamID toPitch, ParamID toCutoff, ParamID toAmp,
                       ParamID toMorphA, ParamID toMorphB, ParamID toBalance) {
-        addShapeButtons(x0 + 84, 400 + kRowShift, shape, 4, kLfoShapeLabels, kAccent, 52, 56);
-        addShapeButtons(x0 + 346, 400 + kRowShift, sync, 2, kSyncLabels, kAccent, 56, 60);
+        addShapeButtons(x0 + 56, 458, shape, 4, kLfoShapeLabels, kAccent, 44, 46);
+        addShapeButtons(x0 + 244, 458, sync, 2, kSyncLabels, kAccent, 44, 46);
         const char* names[] = {"Rate", "To Pitch", "To Filter", "To Amp",
                                "To Morph 1", "To Morph 2", "To Balance"};
         const ParamID ids[] = {rate, toPitch, toCutoff, toAmp, toMorphA, toMorphB, toBalance};
         for (int i = 0; i < 7; ++i) {
-            const CCoord x = x0 + 8 + i * 66;
-            addKnob(CRect(x, 426 + kRowShift, x + 64, 524 + kRowShift), ids[i], names[i]);
+            const CCoord x = x0 + 8 + i * 50;
+            addKnob(CRect(x, 486, x + 46, 584), ids[i], names[i]);
         }
     };
     addLfo(16, pLfo1Rate, pLfo1Shape, pLfo1TempoSync,
            pLfo1ToPitch, pLfo1ToCutoff, pLfo1ToAmp, pLfo1ToMorphA, pLfo1ToMorphB, pLfo1ToBalance);
-    addLfo(508, pLfo2Rate, pLfo2Shape, pLfo2TempoSync,
+    addLfo(620, pLfo2Rate, pLfo2Shape, pLfo2TempoSync,
            pLfo2ToPitch, pLfo2ToCutoff, pLfo2ToAmp, pLfo2ToMorphA, pLfo2ToMorphB, pLfo2ToBalance);
 
-    // Filter: bottom row, left. Velocity-to-cutoff lives with the filter stage.
-    addShapeButtons(88, 536 + kRowShift, pFilterType, kNumFilterTypes, kFilterLabels, kAccent, 44, 48);
+    // CAT panel (filter stage): bottom row, spanning the left and middle
+    // columns. Velocity-to-cutoff lives with the filter stage.
+    addShapeButtons(88, 596, pFilterType, kNumFilterTypes, kFilterLabels, kAccent, 44, 48);
     {
-        auto* toggle = new ToggleButton(CRect(320, 536 + kRowShift, 480, 556 + kRowShift), controller,
+        auto* toggle = new ToggleButton(CRect(430, 596, 590, 616), controller,
                                         pFilterKeyTrackInvert, "KEY TRACKING INVERT", kAccent);
         frame->addView(toggle);
         toggleButtons_.push_back(toggle);
     }
-    addKnob(CRect(26, 562 + kRowShift, 114, 626 + kRowShift), pFilterCutoff, "Cutoff");
-    addKnob(CRect(120, 562 + kRowShift, 208, 626 + kRowShift), pFilterResonance, "Reso");
-    addKnob(CRect(214, 562 + kRowShift, 302, 626 + kRowShift), pFilterEnvAmount, "Env Amt");
-    addKnob(CRect(308, 562 + kRowShift, 396, 626 + kRowShift), pFilterKeyTrack, "Key Trk");
-    addKnob(CRect(402, 562 + kRowShift, 490, 626 + kRowShift), pVelToCutoff, "Vel Cutoff");
-    addKnob(CRect(42, 628 + kRowShift, 142, 692 + kRowShift), pFilterAttack, "F Attack");
-    addKnob(CRect(152, 628 + kRowShift, 252, 692 + kRowShift), pFilterDecay, "F Decay");
-    addKnob(CRect(262, 628 + kRowShift, 362, 692 + kRowShift), pFilterSustain, "F Sustain");
-    addKnob(CRect(372, 628 + kRowShift, 472, 692 + kRowShift), pFilterRelease, "F Release");
+    addKnob(CRect(26, 622, 118, 686), pFilterCutoff, "Cutoff");
+    addKnob(CRect(144, 622, 236, 686), pFilterResonance, "Reso");
+    addKnob(CRect(262, 622, 354, 686), pFilterEnvAmount, "Env Amt");
+    addKnob(CRect(380, 622, 472, 686), pFilterKeyTrack, "Key Trk");
+    addKnob(CRect(498, 622, 590, 686), pVelToCutoff, "Vel Cutoff");
+    addKnob(CRect(42, 688, 172, 752), pFilterAttack, "F Attack");
+    addKnob(CRect(182, 688, 312, 752), pFilterDecay, "F Decay");
+    addKnob(CRect(322, 688, 452, 752), pFilterSustain, "F Sustain");
+    addKnob(CRect(462, 688, 592, 752), pFilterRelease, "F Release");
 
-    // Amp envelope: bottom row, immediately left of OUTPUT.
-    addKnob(CRect(520, 562 + kRowShift, 580, 626 + kRowShift), pAmpAttack, "Attack");
-    addKnob(CRect(583, 562 + kRowShift, 643, 626 + kRowShift), pAmpDecay, "Decay");
-    addKnob(CRect(646, 562 + kRowShift, 706, 626 + kRowShift), pAmpSustain, "Sustain");
-    addKnob(CRect(547, 628 + kRowShift, 607, 692 + kRowShift), pAmpRelease, "Release");
-    addKnob(CRect(619, 628 + kRowShift, 679, 692 + kRowShift), pVelToAmp, "Vel -> Amp");
+    // Amp envelope: middle column, between the LFOs.
+    addKnob(CRect(396, 476, 437, 566), pAmpAttack, "Attack");
+    addKnob(CRect(439, 476, 480, 566), pAmpDecay, "Decay");
+    addKnob(CRect(482, 476, 523, 566), pAmpSustain, "Sustain");
+    addKnob(CRect(525, 476, 566, 566), pAmpRelease, "Release");
+    addKnob(CRect(568, 476, 604, 566), pVelToAmp, "Vel Amp");
 
     // OUTPUT: bottom-right. Master fader, stereo peak-hold VU, real-time output
-    // scope, end-of-chain wave shaper (Drive + Soft/Hard/Fold), and the
+    // scope, end-of-chain wave shaper (RAGE + Soft/Hard/Fold), and the
     // switchable HARD LIMIT brickwall ceiling.
-    masterFader_ = new Fader(CRect(736, 562 + kRowShift, 780, 690 + kRowShift), controller, pMasterVolume, "Master", kAccent);
+    masterFader_ = new Fader(CRect(630, 622, 674, 750), controller, pMasterVolume, "Master", kAccent);
     frame->addView(masterFader_);
-    vuMeter_ = new VuMeter(CRect(786, 562 + kRowShift, 850, 690 + kRowShift));
+    vuMeter_ = new VuMeter(CRect(680, 622, 744, 750));
     frame->addView(vuMeter_);
-    outputScope_ = new OutputScope(CRect(856, 562 + kRowShift, 974, 614 + kRowShift), typedController_);
+    outputScope_ = new OutputScope(CRect(752, 622, 976, 674), typedController_);
     frame->addView(outputScope_);
-    addKnob(CRect(852, 618 + kRowShift, 908, 690 + kRowShift), pOutputDrive, "RAGE", kAccent);
+    addKnob(CRect(752, 680, 860, 750), pOutputDrive, "RAGE", kAccent);
     static const char* const kOutputShapeLabels[] = {"Soft", "Hard", "Fold"};
     for (int i = 0; i < kNumOutputShapes; ++i) {
-        auto* btn = new ShapeButton(CRect(914, 620 + kRowShift + i * 24, 974, 620 + kRowShift + i * 24 + 20),
+        auto* btn = new ShapeButton(CRect(868, 682 + i * 24, 976, 682 + i * 24 + 20),
                                     controller, pOutputShape, i, kOutputShapeLabels[i], kAccent);
         frame->addView(btn);
         shapeButtons_.push_back(btn);
     }
     {
-        auto* toggle = new ToggleButton(CRect(854, 536 + kRowShift, 974, 556 + kRowShift), controller,
+        auto* toggle = new ToggleButton(CRect(860, 596, 976, 616), controller,
                                         pOutputLimiter, "HARD LIMIT", kAccent);
         frame->addView(toggle);
         toggleButtons_.push_back(toggle);
@@ -1771,7 +1772,7 @@ void YarrrGnomeEditor::refreshControls() {
     if (typedController_) typedController_->consumeOutputPeaks(peakL, peakR);
     const float masterPeak = std::max(peakL, peakR);
     if (vuMeter_) vuMeter_->update(peakL, peakR);
-    if (gnome_) gnome_->setOutputLevel(masterPeak);
+    if (gnome_) gnome_->setOutputLevel(masterPeak, static_cast<float>(currentParams_.get(pOutputDrive)));
     for (auto* group : gnomeGroups_) {
         if (group) group->tick();
     }

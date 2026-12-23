@@ -33,23 +33,23 @@ Yarrr Gnome is an independent fork of Yard Gnomes (itself a fork of DualMorph) w
 
 ## UI layout
 
-The custom 1000×772 VSTGUI panel is arranged in three rows under a header, live waveform preview scope, and footer credit line:
+The custom 1000×772 VSTGUI panel is arranged in a three-column grid under a live waveform preview scope and above a footer credit line:
 
-- **Row 1:** `YARD 1` | `YARD 2` | `OSCILLATOR / MIX` — each generator has its own output scope at the top of the panel, the shape rows (including `Custom`), Morph / Start Phase / Blank knobs, and its own inline pencil editor with a Reset button.
-- **Row 2:** `LFO 1` | `LFO 2` — shape/sync buttons, the seven labeled destination knobs, and the routing legend covering osc pitch, filter cutoff, amp level, generator morph, Yard 1/2 mix, and Mod Wheel depth scaling.
-- **Row 3:** `FILTER` (with `KEY TRACKING INVERT`) | `AMP ENVELOPE` | `OUTPUT`.
+- **Row 1:** `YARD 1` | `OSCILLATOR / MIX` | `YARD 2` — each yard has its 8-gnome group at the top, then its own output scope, the shape rows (including `Custom`), Morph / Start Phase / Blank knobs, and its own inline pencil editor with a Reset button. The middle box holds the Balance knob and the angry output gnome at the top, the pitch/unison knobs below, and the `JUMP` / `SCURRY` / `CAT` buttons along the bottom.
+- **Row 2:** `LFO 1` | `AMP ENVELOPE` | `LFO 2` — each LFO has shape/sync buttons, the seven labeled destination knobs, and the routing legend covering osc pitch, filter cutoff, amp level, generator morph, Yard 1/2 mix, and Mod Wheel depth scaling.
+- **Row 3:** `CAT` (the filter stage, titled to match the `CAT` randomize button, with `KEY TRACKING INVERT`) | `OUTPUT`.
 
-The preview scope above the panels shows the composite Yard 1 + Yard 2 average plus individual `YARD 1` and `YARD 2` traces, and reflects any drawn custom waveform.
+The preview scope at the top shows the composite Yard 1 + Yard 2 average plus individual `YARD 1` and `YARD 2` traces, and reflects any drawn custom waveform.
 
-### Header
+### Gnome groups
 
-Left to right across the header strip:
+- **Yard 1 gnome group** and **Yard 2 gnome group**: two rows of 8 small gnomes inside the yard boxes, each row above its scope and driven by that generator's output peak. Louder output reaches further across the row and hops higher and faster. Yard 1 gnomes wear red hats, Yard 2 gnomes blue hats.
 
-- **Yard 1 gnome group** and **Yard 2 gnome group**: two rows of 8 small gnomes, each row aligned above its generator panel and driven by that generator's output peak. Louder output reaches further across the row and hops higher and faster. Yard 1 gnomes wear red hats, Yard 2 gnomes blue hats.
+### Randomize buttons (bottom of `OSCILLATOR / MIX`)
+
 - **`JUMP`**: randomizes both generators at once. Each generator gets a freshly generated random drawable Custom cycle (a small random harmonic stack, DC-removed and peak-normalized), a random Morph, Start Phase and Blank gap, and its Start Shape set to `Custom` with a random built-in End Shape so the new wave is audible through the morph.
 - **`SCURRY`**: randomizes all LFO 1 and LFO 2 parameters (rate, shape, tempo sync, and every destination depth).
 - **`CAT`**: randomizes the filter section (type, cutoff, resonance, env amount, key tracking + invert, filter ADSR, velocity-to-cutoff).
-- **Red-eyed output gnome** (top-right): eyes glow brighter red and the gnome hops higher and faster as the final output gets louder.
 
 A footer line at the very bottom reads: *YARRR GNOME alpha 0.1 by Rylan White - allhousemusic.com*.
 
@@ -64,8 +64,8 @@ Signal order at the end of the chain: `mix * Master` → gentle soft-knee guard 
   - The driven result is crossfaded from the clean signal by the drive amount: `out = (1 - drive) * x + drive * shaped(x)`.
 - **Output Hard Limit** (`HARD LIMIT` toggle in the `OUTPUT` panel; discrete Off / On, default **Off**): when On, the final post-shaper stereo output is brickwall-clamped with `clamp(out, -1, +1)` per sample. When Off, the output path is unchanged.
 - **Output oscilloscope**: a real-time scope in the `OUTPUT` panel beside the master fader and VU meter shows the final post-master, post-shaper, post-limiter output as a triggered mono `(L + R) / 2` trace. The processor downsamples the output 4:1, sends 256-sample frames to the controller via the `OutputScope` message (display-only, no parameters or state), and the editor redraws on its idle timer.
-- **Gnome mascot**: the header's top-right procedural gnome glows brighter red, hops higher and faster as the final output peak gets louder (same peak level that drives the VU meter), decaying smoothly when the output quiets. At high levels it starts to explode (shaking with radial sparks), and at maximum output it pulls out an axe and smashes a small pile of bricks.
-- **Per-generator scopes**: the scope at the top of each generator panel shows that generator's post-blank, post-amp output (summed across voices, before Balance, filter and master). Like the master scope, the processor downsamples 4:1 and sends 256-sample frames to the controller (`GenScope` message with the generator index; display-only, no parameters or state). Each yard's gnome group in the header is driven from the same per-generator frames.
+- **Gnome mascot**: the procedural gnome at the top-right of the `OSCILLATOR / MIX` box glows brighter red and hops higher and faster as the final output peak gets louder, decaying smoothly when the output quiets. Its anger is the louder of the output peak (mapped over -36..0 dBFS) and the `RAGE` knob, so turning RAGE up always winds it up. Above 45% anger it starts to explode (shaking with radial sparks), from 70% it pulls out an axe, and at 90%+ it is fully smashing a small pile of bricks.
+- **Per-generator scopes**: the scope at the top of each generator panel shows that generator's post-blank, post-amp output (summed across voices, before Balance, filter and master). Like the master scope, the processor downsamples 4:1 and sends 256-sample frames to the controller (`GenScope` message with the generator index; display-only, no parameters or state). Each yard's gnome group in the yard box is driven from the same per-generator frames.
 
 Mapped MIDI controllers: CC 1 (Mod Wheel) → `Mod Wheel (LFO Depth)`, Pitch Bend → `Pitch Bend`.
 
