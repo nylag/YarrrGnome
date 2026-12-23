@@ -1274,10 +1274,107 @@ public:
         const CCoord figH = 44.f * scale;
         const CCoord left = r.left + (r.getWidth() - figW) * 0.5f;
         const CCoord baseTop = r.bottom - 2.f - figH;
-        drawGnomeFigure(context, left, baseTop - bob_, scale, std::clamp(level_, 0.f, 1.f));
+
+        const float g = std::clamp(level_, 0.f, 1.f);
+        // Explosion ramps in over the top 40% of the level range; the axe is
+        // drawn at the very top of the range.
+        const float rage = std::clamp((g - 0.6f) / 0.4f, 0.f, 1.f);
+        const float axeMix = std::clamp((g - 0.88f) / 0.12f, 0.f, 1.f);
+
+        // The gnome shakes harder the more it explodes, and stops hopping once
+        // it is busy smashing.
+        const CCoord shakeX = std::sin(phase_ * 37.f) * rage * 1.8f;
+        const CCoord shakeY = std::cos(phase_ * 43.f) * rage * 1.8f;
+        const CCoord hop = bob_ * (1.f - 0.7f * axeMix);
+        const CCoord figTop = baseTop - hop + shakeY;
+        drawGnomeFigure(context, left + shakeX, figTop, scale, g);
+
+        // Explosion: radial sparks bursting out around the gnome.
+        if (rage > 0.02f) {
+            const CCoord cx = left + figW * 0.5f;
+            const CCoord cy = figTop + figH * 0.45f;
+            for (int i = 0; i < 12; ++i) {
+                const float a = static_cast<float>(i) * (2.f * kPi / 12.f) + phase_ * 0.09f;
+                const float jitter = 0.6f + 0.4f * std::sin(phase_ * 1.7f + static_cast<float>(i) * 2.3f);
+                const CCoord inner = (14.f + 6.f * jitter) * rage;
+                const CCoord outer = inner + (4.f + 7.f * jitter) * rage;
+                context->setFrameColor(CColor(255, 120, 60,
+                    static_cast<uint8_t>(std::clamp(200.f * rage, 0.f, 200.f))));
+                context->setLineWidth(1.5f);
+                context->drawLine(CPoint(cx + std::cos(a) * inner, cy + std::sin(a) * inner),
+                                  CPoint(cx + std::cos(a) * outer, cy + std::sin(a) * outer));
+            }
+        }
+
+        if (axeMix > 0.01f) drawAxeAndBricks(context, r, left, figTop, axeMix, scale);
     }
 
 private:
+    // At maximum output the gnome pulls out an axe and smashes a small brick
+    // pile stacked at the bottom-left of the view.
+    void drawAxeAndBricks(CDrawContext* context, const CRect& r, CCoord figLeft,
+                          CCoord figTop, float mix, float scale) {
+        auto X = [&](float x) { return figLeft + x * scale; };
+        auto Y = [&](float y) { return figTop + y * scale; };
+
+        const float swing = std::sin(phase_ * 0.6f);       // -1 raised .. +1 down
+        const float impact = std::clamp((swing - 0.35f) / 0.65f, 0.f, 1.f);
+
+        // Brick pile.
+        constexpr CCoord brickW = 11.f;
+        constexpr CCoord brickH = 5.f;
+        const CCoord bx = r.left + 1.f;
+        const CCoord by = r.bottom - 1.f;
+        auto drawBrick = [&](CCoord x, CCoord y, bool cracked) {
+            context->setFillColor(CColor(150, 78, 52));
+            context->drawRect(CRect(x, y - brickH, x + brickW, y), kDrawFilled);
+            context->setFrameColor(CColor(96, 48, 32));
+            context->setLineWidth(1.f);
+            context->drawRect(CRect(x, y - brickH, x + brickW, y), kDrawStroked);
+            if (cracked) {
+                context->setFrameColor(CColor(20, 16, 14));
+                context->drawLine(CPoint(x + 3, y - brickH), CPoint(x + 5, y - 2));
+                context->drawLine(CPoint(x + 5, y - 2), CPoint(x + 2, y));
+                context->drawLine(CPoint(x + 7, y - brickH), CPoint(x + 8, y - 3));
+            }
+        };
+        drawBrick(bx, by, false);
+        drawBrick(bx + brickW, by, false);
+        drawBrick(bx + 2, by - brickH, impact > 0.4f);
+
+        // Chips flying off the top brick on impact.
+        if (impact > 0.4f) {
+            context->setFillColor(CColor(190, 110, 74));
+            for (int i = 0; i < 4; ++i) {
+                const CCoord dx = impact * static_cast<CCoord>(4 + i * 3);
+                const CCoord dy = impact * static_cast<CCoord>(5 + i * 3);
+                context->drawRect(CRect(bx + 6 + i * 5 - dx, by - 14 - i * 3 - dy,
+                                        bx + 9 + i * 5 - dx, by - 11 - i * 3 - dy), kDrawFilled);
+            }
+        }
+
+        // Axe swung from the gnome's hand on the left side, from raised
+        // (up-left) down onto the brick pile (left). Angles: 0 = right,
+        // 90 = down, 180 = left, 270 = up.
+        const CCoord px = X(20);
+        const CCoord py = Y(33);
+        const float angleDeg = 230.f - 60.f * (0.5f + 0.5f * swing);
+        const float a = angleDeg * kPi / 180.f;
+        const CCoord len = 18.f * mix;
+        const CCoord ex = px + std::cos(a) * len;
+        const CCoord ey = py + std::sin(a) * len;
+        context->setFrameColor(CColor(120, 82, 46));
+        context->setLineWidth(2.f);
+        context->drawLine(CPoint(px, py), CPoint(ex, ey));
+        const CCoord hx = std::cos(a + kPi * 0.5f) * 4.f;
+        const CCoord hy = std::sin(a + kPi * 0.5f) * 4.f;
+        context->setFillColor(CColor(190, 200, 210));
+        context->drawRect(CRect(ex - hx - 2, ey - hy - 2, ex + hx + 2, ey + hy + 2), kDrawFilled);
+        context->setFrameColor(CColor(120, 130, 140));
+        context->setLineWidth(1.f);
+        context->drawRect(CRect(ex - hx - 2, ey - hy - 2, ex + hx + 2, ey + hy + 2), kDrawStroked);
+    }
+
     float level_ = 0.f;
     float phase_ = 0.f;
     float bob_ = 0.f;
@@ -1634,7 +1731,7 @@ void YarrrGnomeEditor::buildUI() {
     frame->addView(vuMeter_);
     outputScope_ = new OutputScope(CRect(856, 562 + kRowShift, 974, 614 + kRowShift), typedController_);
     frame->addView(outputScope_);
-    addKnob(CRect(852, 618 + kRowShift, 908, 690 + kRowShift), pOutputDrive, "Drive", kAccent);
+    addKnob(CRect(852, 618 + kRowShift, 908, 690 + kRowShift), pOutputDrive, "RAGE", kAccent);
     static const char* const kOutputShapeLabels[] = {"Soft", "Hard", "Fold"};
     for (int i = 0; i < kNumOutputShapes; ++i) {
         auto* btn = new ShapeButton(CRect(914, 620 + kRowShift + i * 24, 974, 620 + kRowShift + i * 24 + 20),

@@ -57,14 +57,14 @@ A footer line at the very bottom reads: *YARRR GNOME alpha 0.1 by Rylan White - 
 
 Signal order at the end of the chain: `mix * Master` → gentle soft-knee guard above unity → **Output Wave Shaper** → **Output Hard Limit** (switchable) → final output. The VU meter, output oscilloscope, and gnome eyes all read the final post-limiter output.
 
-- **Output Drive** (0–100%, default 0%) and **Output Shape** (`Soft` / `Hard` / `Fold`, default `Soft`) add an end-of-chain wave shaper. At 0% drive the output is bit-identical to the unshaped signal, and the selected shape has no effect. Above 0% the driven gain is `g = 1 + 9 * drive`:
+- **Output Drive** (knob labeled `RAGE`; 0-100%, default 0%) and **Output Shape** (`Soft` / `Hard` / `Fold`, default `Soft`) add an end-of-chain wave shaper. At 0% drive the output is bit-identical to the unshaped signal, and the selected shape has no effect. Above 0% the driven gain is `g = 1 + 9 * drive`:
   - `Soft`: `tanh(g * x) / tanh(g)` — smooth saturation.
   - `Hard`: `clamp(g * x, -1, 1)` — hard clip.
   - `Fold`: `sin(g * x * pi / 2)` — wave folding.
   - The driven result is crossfaded from the clean signal by the drive amount: `out = (1 - drive) * x + drive * shaped(x)`.
 - **Output Hard Limit** (`HARD LIMIT` toggle in the `OUTPUT` panel; discrete Off / On, default **Off**): when On, the final post-shaper stereo output is brickwall-clamped with `clamp(out, -1, +1)` per sample. When Off, the output path is unchanged.
 - **Output oscilloscope**: a real-time scope in the `OUTPUT` panel beside the master fader and VU meter shows the final post-master, post-shaper, post-limiter output as a triggered mono `(L + R) / 2` trace. The processor downsamples the output 4:1, sends 256-sample frames to the controller via the `OutputScope` message (display-only, no parameters or state), and the editor redraws on its idle timer.
-- **Gnome mascot**: the header's top-right procedural gnome glows brighter red, hops higher and faster as the final output peak gets louder (same peak level that drives the VU meter), decaying smoothly when the output quiets.
+- **Gnome mascot**: the header's top-right procedural gnome glows brighter red, hops higher and faster as the final output peak gets louder (same peak level that drives the VU meter), decaying smoothly when the output quiets. At high levels it starts to explode (shaking with radial sparks), and at maximum output it pulls out an axe and smashes a small pile of bricks.
 - **Per-generator scopes**: the scope at the top of each generator panel shows that generator's post-blank, post-amp output (summed across voices, before Balance, filter and master). Like the master scope, the processor downsamples 4:1 and sends 256-sample frames to the controller (`GenScope` message with the generator index; display-only, no parameters or state). Each yard's gnome group in the header is driven from the same per-generator frames.
 
 Mapped MIDI controllers: CC 1 (Mod Wheel) → `Mod Wheel (LFO Depth)`, Pitch Bend → `Pitch Bend`.
