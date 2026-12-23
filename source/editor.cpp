@@ -62,11 +62,12 @@ void drawArcPoly(CDrawContext* context, CCoord cx, CCoord cy, CCoord radius,
 }
 
 // Procedural gnome figure in a nominal 64x44 box, scaled by `scale`. `glow`
-// (0..1) brightens the eyes from dim maroon to hot red. `hat` colors the pointed
-// hat: red for Yard 1, blue for Yard 2. Shared by the large red-eyed output
-// gnome and the small jumping gnome groups.
+// (0..1) brightens the eyes from dim maroon to hot red and, when `greenAtMax`
+// is set, shifts them to green at maximum glow. `hat` colors the pointed hat:
+// red for Yard 1, blue for Yard 2. Shared by the large output gnome and the
+// small jumping gnome groups.
 void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale, float glow,
-                     CColor hat = kHatRed) {
+                     CColor hat = kHatRed, bool greenAtMax = false) {
     auto X = [&](float x) { return left + static_cast<CCoord>(x * scale); };
     auto Y = [&](float y) { return top + static_cast<CCoord>(y * scale); };
 
@@ -74,12 +75,15 @@ void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale
     context->setFillColor(CColor(54, 84, 110));
     context->drawRect(CRect(X(20), Y(36), X(44), Y(44)), kDrawFilled);
 
-    // Pointed hat (scanline triangle).
+    // Pointed hat (scanline triangle). Line count follows the scale so the
+    // triangle stays solid when the gnome is drawn large.
     context->setFrameColor(hat);
     context->setLineWidth(std::max(1.f, 1.6f * scale));
-    for (int i = 0; i <= 20; ++i) {
-        const CCoord y = Y(1.f + static_cast<float>(i));
-        const CCoord half = (1.5f + 15.f * static_cast<float>(i) / 20.f) * scale;
+    const int hatLines = std::max(20, static_cast<int>(24.f * scale));
+    for (int i = 0; i <= hatLines; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(hatLines);
+        const CCoord y = Y(1.f + 20.f * t);
+        const CCoord half = (1.5f + 15.f * t) * scale;
         context->drawLine(CPoint(X(32) - half, y), CPoint(X(32) + half, y));
     }
 
@@ -101,14 +105,23 @@ void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale
     context->setFillColor(CColor(226, 160, 132));
     context->drawEllipse(CRect(X(28), Y(26), X(36), Y(34)), kDrawFilled);
 
-    // Eyes: dim maroon when quiet, glowing bright red when loud.
+    // Eyes: dim maroon when quiet, glowing bright red when loud, turning green
+    // at maximum glow for the output gnome.
     const float g = std::clamp(glow, 0.f, 1.f);
+    const float greenMix = greenAtMax ? std::clamp((g - 0.82f) / 0.18f, 0.f, 1.f) : 0.f;
+    auto mixGreen = [greenMix](CColor c) {
+        const CColor green(90, 255, 130);
+        return CColor(static_cast<uint8_t>(c.red + (green.red - c.red) * greenMix),
+                      static_cast<uint8_t>(c.green + (green.green - c.green) * greenMix),
+                      static_cast<uint8_t>(c.blue + (green.blue - c.blue) * greenMix),
+                      c.alpha);
+    };
     const CColor dimEye(78, 28, 24);
     const CColor hotEye(255, 58, 44);
-    const CColor eyeColor(
+    const CColor eyeColor = mixGreen(CColor(
         static_cast<uint8_t>(dimEye.red + (hotEye.red - dimEye.red) * g),
         static_cast<uint8_t>(dimEye.green + (hotEye.green - dimEye.green) * g),
-        static_cast<uint8_t>(dimEye.blue + (hotEye.blue - dimEye.blue) * g));
+        static_cast<uint8_t>(dimEye.blue + (hotEye.blue - dimEye.blue) * g)));
     const CCoord eyeX[2] = {X(26.5f), X(37.5f)};
     const CCoord eyeY = Y(24.5f);
     if (g > 0.02f) {
@@ -117,7 +130,7 @@ void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale
                 const CCoord rad = (2.2f + (2.6f * ring) * g) * scale;
                 const uint8_t alpha = static_cast<uint8_t>(
                     std::clamp((8.f + 24.f * ring) * g, 0.f, 120.f));
-                context->setFillColor(CColor(255, 46, 30, alpha));
+                context->setFillColor(mixGreen(CColor(255, 46, 30, alpha)));
                 context->drawEllipse(CRect(eyeX[e] - rad, eyeY - rad,
                                            eyeX[e] + rad, eyeY + rad), kDrawFilled);
             }
@@ -131,7 +144,7 @@ void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale
             const uint8_t hotAlpha = static_cast<uint8_t>(
                 std::clamp((g - 0.45f) * 300.f, 0.f, 210.f));
             const CCoord hot = 0.8f * scale;
-            context->setFillColor(CColor(255, 190, 150, hotAlpha));
+            context->setFillColor(mixGreen(CColor(255, 190, 150, hotAlpha)));
             context->drawEllipse(CRect(eyeX[e] - hot, eyeY - hot,
                                        eyeX[e] + hot, eyeY + hot), kDrawFilled);
         }
@@ -1268,11 +1281,12 @@ public:
 
     void draw(CDrawContext* context) override {
         const CRect r = getViewSize();
-        constexpr float scale = 0.76f;
+        // Fill the view: the figure is as large as the smaller dimension allows.
+        const float scale = std::min(r.getWidth() / 64.f, (r.getHeight() - 4.f) / 44.f);
         const CCoord figW = 64.f * scale;
         const CCoord figH = 44.f * scale;
         const CCoord left = r.left + (r.getWidth() - figW) * 0.5f;
-        const CCoord baseTop = r.bottom - 2.f - figH;
+        const CCoord baseTop = r.top + (r.getHeight() - figH) * 0.5f;
 
         const float g = std::clamp(level_, 0.f, 1.f);
         // Explosion ramps in from 45% anger; the axe comes out from 70% and is
@@ -1282,11 +1296,11 @@ public:
 
         // The gnome shakes harder the more it explodes, and stops hopping once
         // it is busy smashing.
-        const CCoord shakeX = std::sin(phase_ * 37.f) * rage * 1.8f;
-        const CCoord shakeY = std::cos(phase_ * 43.f) * rage * 1.8f;
-        const CCoord hop = bob_ * (1.f - 0.7f * axeMix);
+        const CCoord shakeX = std::sin(phase_ * 37.f) * rage * 1.8f * scale;
+        const CCoord shakeY = std::cos(phase_ * 43.f) * rage * 1.8f * scale;
+        const CCoord hop = bob_ * (1.f - 0.7f * axeMix) * (scale / 0.76f);
         const CCoord figTop = baseTop - hop + shakeY;
-        drawGnomeFigure(context, left + shakeX, figTop, scale, g);
+        drawGnomeFigure(context, left + shakeX, figTop, scale, g, kHatRed, true);
 
         // Explosion: radial sparks bursting out around the gnome.
         if (rage > 0.02f) {
@@ -1295,11 +1309,11 @@ public:
             for (int i = 0; i < 12; ++i) {
                 const float a = static_cast<float>(i) * (2.f * kPi / 12.f) + phase_ * 0.09f;
                 const float jitter = 0.6f + 0.4f * std::sin(phase_ * 1.7f + static_cast<float>(i) * 2.3f);
-                const CCoord inner = (14.f + 6.f * jitter) * rage;
-                const CCoord outer = inner + (4.f + 7.f * jitter) * rage;
+                const CCoord inner = (14.f + 6.f * jitter) * rage * scale;
+                const CCoord outer = inner + (4.f + 7.f * jitter) * rage * scale;
                 context->setFrameColor(CColor(255, 120, 60,
                     static_cast<uint8_t>(std::clamp(200.f * rage, 0.f, 200.f))));
-                context->setLineWidth(1.5f);
+                context->setLineWidth(std::max(1.5f, 2.f * scale));
                 context->drawLine(CPoint(cx + std::cos(a) * inner, cy + std::sin(a) * inner),
                                   CPoint(cx + std::cos(a) * outer, cy + std::sin(a) * outer));
             }
@@ -1321,11 +1335,11 @@ private:
         const uint8_t alpha = static_cast<uint8_t>(
             std::clamp(255.f * mix, 0.f, 255.f));
 
-        // Brick pile.
-        constexpr CCoord brickW = 11.f;
-        constexpr CCoord brickH = 5.f;
+        // Brick pile at the gnome's feet.
+        const CCoord brickW = 8.f * scale;
+        const CCoord brickH = 4.f * scale;
         const CCoord bx = r.left + 1.f;
-        const CCoord by = r.bottom - 1.f;
+        const CCoord by = Y(44);
         auto drawBrick = [&](CCoord x, CCoord y, bool cracked) {
             context->setFillColor(CColor(150, 78, 52, alpha));
             context->drawRect(CRect(x, y - brickH, x + brickW, y), kDrawFilled);
@@ -1334,23 +1348,24 @@ private:
             context->drawRect(CRect(x, y - brickH, x + brickW, y), kDrawStroked);
             if (cracked) {
                 context->setFrameColor(CColor(20, 16, 14, alpha));
-                context->drawLine(CPoint(x + 3, y - brickH), CPoint(x + 5, y - 2));
-                context->drawLine(CPoint(x + 5, y - 2), CPoint(x + 2, y));
-                context->drawLine(CPoint(x + 7, y - brickH), CPoint(x + 8, y - 3));
+                context->drawLine(CPoint(x + 2 * scale, y - brickH), CPoint(x + 4 * scale, y - 1 * scale));
+                context->drawLine(CPoint(x + 4 * scale, y - 1 * scale), CPoint(x + 1 * scale, y));
+                context->drawLine(CPoint(x + 6 * scale, y - brickH), CPoint(x + 7 * scale, y - 1.5f * scale));
             }
         };
         drawBrick(bx, by, false);
         drawBrick(bx + brickW, by, false);
-        drawBrick(bx + 2, by - brickH, impact > 0.4f);
+        drawBrick(bx + 1.5f * scale, by - brickH, impact > 0.4f);
 
         // Chips flying off the top brick on impact.
         if (impact > 0.4f) {
             context->setFillColor(CColor(190, 110, 74, alpha));
             for (int i = 0; i < 4; ++i) {
-                const CCoord dx = impact * static_cast<CCoord>(4 + i * 3);
-                const CCoord dy = impact * static_cast<CCoord>(5 + i * 3);
-                context->drawRect(CRect(bx + 6 + i * 5 - dx, by - 14 - i * 3 - dy,
-                                        bx + 9 + i * 5 - dx, by - 11 - i * 3 - dy), kDrawFilled);
+                const CCoord dx = impact * static_cast<CCoord>(4 + i * 3) * scale;
+                const CCoord dy = impact * static_cast<CCoord>(5 + i * 3) * scale;
+                const CCoord cx = bx + (4.5f + static_cast<float>(i) * 3.5f) * scale - dx;
+                const CCoord cy = by - (10.f + static_cast<float>(i) * 2.5f) * scale - dy;
+                context->drawRect(CRect(cx, cy, cx + 2.2f * scale, cy + 2.2f * scale), kDrawFilled);
             }
         }
 
@@ -1358,23 +1373,24 @@ private:
         // (up-left) down onto the brick pile (left). Angles: 0 = right,
         // 90 = down, 180 = left, 270 = up. Full length as soon as it appears;
         // the fade-in is done with alpha.
-        const CCoord px = X(20);
+        const CCoord px = X(26);
         const CCoord py = Y(33);
         const float angleDeg = 230.f - 60.f * (0.5f + 0.5f * swing);
         const float a = angleDeg * kPi / 180.f;
-        const CCoord len = 18.f;
+        const CCoord len = 24.f * scale;
         const CCoord ex = px + std::cos(a) * len;
         const CCoord ey = py + std::sin(a) * len;
         context->setFrameColor(CColor(120, 82, 46, alpha));
-        context->setLineWidth(2.f);
+        context->setLineWidth(std::max(2.f, 2.5f * scale));
         context->drawLine(CPoint(px, py), CPoint(ex, ey));
-        const CCoord hx = std::cos(a + kPi * 0.5f) * 4.f;
-        const CCoord hy = std::sin(a + kPi * 0.5f) * 4.f;
+        const CCoord hx = std::cos(a + kPi * 0.5f) * 4.f * scale;
+        const CCoord hy = std::sin(a + kPi * 0.5f) * 4.f * scale;
+        const CCoord pad = 1.5f * scale;
         context->setFillColor(CColor(190, 200, 210, alpha));
-        context->drawRect(CRect(ex - hx - 2, ey - hy - 2, ex + hx + 2, ey + hy + 2), kDrawFilled);
+        context->drawRect(CRect(ex - hx - pad, ey - hy - pad, ex + hx + pad, ey + hy + pad), kDrawFilled);
         context->setFrameColor(CColor(120, 130, 140, alpha));
         context->setLineWidth(1.f);
-        context->drawRect(CRect(ex - hx - 2, ey - hy - 2, ex + hx + 2, ey + hy + 2), kDrawStroked);
+        context->drawRect(CRect(ex - hx - pad, ey - hy - pad, ex + hx + pad, ey + hy + pad), kDrawStroked);
     }
 
     float level_ = 0.f;
@@ -1664,7 +1680,7 @@ void YarrrGnomeEditor::buildUI() {
     // pitch knobs below, and the JUMP / SCURRY / CAT randomization buttons
     // along the bottom of the box.
     addKnob(CRect(396, 132, 486, 226), pBalance, "1 / 2 Balance", kAccent);
-    gnome_ = new GnomeView(CRect(532, 130, 604, 176));
+    gnome_ = new GnomeView(CRect(494, 128, 604, 240));
     frame->addView(gnome_);
     addKnob(CRect(396, 244, 447, 336), pCoarse, "Coarse");
     addKnob(CRect(448, 244, 499, 336), pFine, "Fine");
