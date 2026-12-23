@@ -22,8 +22,7 @@ class WaveScope;
 class OutputScope;
 class GeneratorScope;
 class GnomeView;
-class HintBubbleView;
-class JumpRowView;
+class JumpGnomeGroup;
 class ActionButton;
 class PencilEditor;
 } // namespace duieditor
@@ -63,10 +62,7 @@ private:
     duieditor::OutputScope* outputScope_ = nullptr;
     duieditor::GeneratorScope* genScopes_[2] = {nullptr, nullptr};
     duieditor::GnomeView* gnome_ = nullptr;
-    duieditor::HintBubbleView* hintBubble_ = nullptr;
-    duieditor::JumpRowView* jumpRow_ = nullptr;
-    bool gnomeHover_ = false;
-    int hoverTicks_ = 0;
+    duieditor::JumpGnomeGroup* gnomeGroups_[2] = {nullptr, nullptr};
     std::mt19937 rng_{std::random_device{}()};
 };
 

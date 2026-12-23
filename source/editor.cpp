@@ -20,7 +20,10 @@ namespace duieditor {
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr int kEditorWidth = 1000;
-constexpr int kEditorHeight = 700;
+constexpr int kEditorHeight = 772;
+// Rows 2 and 3 sit below the taller generator row, shifted by this amount
+// from their original coordinates.
+constexpr int kRowShift = 60;
 
 const CColor kBackground(18, 22, 29);
 const CColor kPanel(27, 33, 43);
@@ -31,6 +34,8 @@ const CColor kAccent(73, 214, 232);
 const CColor kColorA(255, 180, 84);
 const CColor kColorB(127, 168, 255);
 const CColor kTrack(58, 70, 88);
+const CColor kHatRed(178, 44, 46);
+const CColor kHatBlue(52, 108, 200);
 
 SharedPointer<CFontDesc> fontTitle = VSTGUI::owned(new CFontDesc("Segoe UI", 18, kBoldFace));
 SharedPointer<CFontDesc> fontSection = VSTGUI::owned(new CFontDesc("Segoe UI", 11, kBoldFace));
@@ -60,9 +65,11 @@ void drawArcPoly(CDrawContext* context, CCoord cx, CCoord cy, CCoord radius,
 }
 
 // Procedural gnome figure in a nominal 64x44 box, scaled by `scale`. `glow`
-// (0..1) brightens the eyes from dim maroon to hot red. Shared by the large
-// red-eyed output gnome and the small jumping gnome row.
-void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale, float glow) {
+// (0..1) brightens the eyes from dim maroon to hot red. `hat` colors the pointed
+// hat: red for Yard 1, blue for Yard 2. Shared by the large red-eyed output
+// gnome and the small jumping gnome groups.
+void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale, float glow,
+                     CColor hat = kHatRed) {
     auto X = [&](float x) { return left + static_cast<CCoord>(x * scale); };
     auto Y = [&](float y) { return top + static_cast<CCoord>(y * scale); };
 
@@ -70,8 +77,8 @@ void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale
     context->setFillColor(CColor(54, 84, 110));
     context->drawRect(CRect(X(20), Y(36), X(44), Y(44)), kDrawFilled);
 
-    // Pointed red hat (scanline triangle).
-    context->setFrameColor(CColor(178, 44, 46));
+    // Pointed hat (scanline triangle).
+    context->setFrameColor(hat);
     context->setLineWidth(std::max(1.f, 1.6f * scale));
     for (int i = 0; i <= 20; ++i) {
         const CCoord y = Y(1.f + static_cast<float>(i));
@@ -83,8 +90,10 @@ void drawGnomeFigure(CDrawContext* context, CCoord left, CCoord top, float scale
     context->setFillColor(CColor(240, 204, 166));
     context->drawEllipse(CRect(X(20), Y(18), X(44), Y(36)), kDrawFilled);
 
-    // Hat brim.
-    context->setFillColor(CColor(140, 32, 36));
+    // Hat brim (darker shade of the hat color).
+    context->setFillColor(CColor(static_cast<uint8_t>(hat.red * 0.78f),
+                                 static_cast<uint8_t>(hat.green * 0.72f),
+                                 static_cast<uint8_t>(hat.blue * 0.76f)));
     context->drawEllipse(CRect(X(13), Y(17), X(51), Y(24)), kDrawFilled);
 
     // Beard.
@@ -1179,9 +1188,10 @@ public:
         context->setLineWidth(1.f);
         context->drawRect(r, kDrawStroked);
 
+        const bool showLabel = !label_.empty();
         const CCoord left = r.left + 3;
         const CCoord right = r.right - 3;
-        const CCoord top = r.top + 13;
+        const CCoord top = r.top + (showLabel ? 13 : 3);
         const CCoord bottom = r.bottom - 3;
         const CCoord midY = (top + bottom) * 0.5f;
         const CCoord amp = (bottom - top) * 0.46f;
@@ -1214,10 +1224,12 @@ public:
             strokePoly(context, pts, color_, 1.5f);
         }
 
-        context->setFont(fontLabel);
-        context->setFontColor(color_);
-        context->drawString(label_.c_str(), CRect(r.left + 5, r.top, r.right - 4, r.top + 13),
-                            kLeftText);
+        if (showLabel) {
+            context->setFont(fontLabel);
+            context->setFontColor(color_);
+            context->drawString(label_.c_str(), CRect(r.left + 5, r.top, r.right - 4, r.top + 13),
+                                kLeftText);
+        }
     }
 
 private:
@@ -1237,23 +1249,6 @@ public:
     }
 
     CLASS_METHODS_NOCOPY(GnomeView, CView)
-
-    // Hovering the gnome reveals the knob-drag hint bubble (see HintBubbleView);
-    // the editor polls these flags from its idle timer to apply a short delay.
-    void setHoverCallback(std::function<void(bool)> callback) { onHover_ = std::move(callback); }
-    bool isHovered() const { return hovered_; }
-
-    void onMouseEnterEvent(MouseEnterEvent& event) override {
-        hovered_ = true;
-        if (onHover_) onHover_(true);
-        CView::onMouseEnterEvent(event);
-    }
-
-    void onMouseExitEvent(MouseExitEvent& event) override {
-        hovered_ = false;
-        if (onHover_) onHover_(false);
-        CView::onMouseExitEvent(event);
-    }
 
     // Eyes glow redder with louder final output (post-master, post-shaper peak);
     // the gnome also hops higher and faster as the output gets louder.
@@ -1283,53 +1278,39 @@ public:
     }
 
 private:
-    std::function<void(bool)> onHover_;
-    bool hovered_ = false;
     float level_ = 0.f;
     float phase_ = 0.f;
     float bob_ = 0.f;
 };
 
-// Floating hint bubble shown under the red-eyed gnome while it is hovered.
-// Drawn as the topmost header view so it can extend past the gnome's bounds;
-// mouse-disabled so it never steals the hover from the gnome.
-class HintBubbleView : public CView {
+// Group of gnomes in the header that hop left-to-right in proportion to one
+// generator's output peak (Yard 1 = red hats, Yard 2 = blue hats). The level is
+// derived from that generator's output scope ring, so each group mirrors the
+// waveform it sits above.
+class JumpGnomeGroup : public CView {
 public:
-    explicit HintBubbleView(const CRect& size) : CView(size) {
+    JumpGnomeGroup(const CRect& size, YarrrGnomeController* controller, int gen, CColor hat)
+    : CView(size)
+    , controller_(controller)
+    , gen_(std::clamp(gen, 0, 1))
+    , hat_(hat) {
         setMouseEnabled(false);
-        setVisible(false);
+        window_.fill(0.f);
     }
 
-    CLASS_METHODS_NOCOPY(HintBubbleView, CView)
+    CLASS_METHODS_NOCOPY(JumpGnomeGroup, CView)
 
-    void draw(CDrawContext* context) override {
-        const CRect r = getViewSize();
-        const CRect bubble(r.left, r.top + 2, r.right, r.bottom - 2);
-        context->setFillColor(CColor(10, 14, 20));
-        context->drawRect(bubble, kDrawFilled);
-        context->setFrameColor(kAccent);
-        context->setLineWidth(1.f);
-        context->drawRect(bubble, kDrawStroked);
-        context->setFont(fontLabel);
-        context->setFontColor(kText);
-        context->drawString("Drag knobs vertically (Shift = fine, right-click = reset)",
-                            CRect(bubble.left + 8, bubble.top, bubble.right - 8, bubble.bottom),
-                            kCenterText);
-    }
-};
-
-// Small row of gnomes in the header that hop left-to-right in proportion to
-// the master output peak: louder output reaches further across the row and
-// lifts the gnomes higher/faster.
-class JumpRowView : public CView {
-public:
-    explicit JumpRowView(const CRect& size) : CView(size) {
-        setMouseEnabled(false);
-    }
-
-    CLASS_METHODS_NOCOPY(JumpRowView, CView)
-
-    void setOutputLevel(float peak) {
+    void tick() {
+        float peak = 0.f;
+        if (controller_) {
+            const uint32_t end = controller_->genScopeWritePos(gen_);
+            if (end != lastWritePos_) {
+                lastWritePos_ = end;
+                controller_->copyGenScopeRange(gen_, end, window_.data(),
+                                               static_cast<int>(window_.size()));
+                for (float s : window_) peak = std::max(peak, std::abs(s));
+            }
+        }
         const float db = peak > 1e-5f ? 20.f * std::log10(peak) : -96.f;
         const float target = std::clamp((db + 48.f) / 48.f, 0.f, 1.f);
         const float previous = level_;
@@ -1344,7 +1325,7 @@ public:
 
     void draw(CDrawContext* context) override {
         const CRect r = getViewSize();
-        constexpr int kNumGnomes = 5;
+        constexpr int kNumGnomes = 8;
         constexpr float scale = 0.5f;
         const CCoord cellW = r.getWidth() / static_cast<CCoord>(kNumGnomes);
         const CCoord figW = 64.f * scale;
@@ -1358,17 +1339,22 @@ public:
             const float pos = (static_cast<float>(i) + 0.5f) / static_cast<float>(kNumGnomes);
             float hop = 0.f;
             if (pos <= reach && g > 0.01f) {
-                float ph = phase_ - static_cast<float>(i) * 0.15f;
+                float ph = phase_ - static_cast<float>(i) * 0.12f;
                 ph -= std::floor(ph);
                 hop = std::max(0.f, std::sin(ph * 2.f * kPi));
             }
             const CCoord lift = maxLift * static_cast<CCoord>(hop * g);
             const CCoord cx = r.left + cellW * (static_cast<CCoord>(i) + 0.5f);
-            drawGnomeFigure(context, cx - figW * 0.5f, baseTop - lift, scale, g);
+            drawGnomeFigure(context, cx - figW * 0.5f, baseTop - lift, scale, g, hat_);
         }
     }
 
 private:
+    YarrrGnomeController* controller_;
+    int gen_;
+    CColor hat_;
+    std::array<float, yarrrgnome::kScopeSamples> window_{};
+    uint32_t lastWritePos_ = 0;
     float level_ = 0.f;
     float phase_ = 0.f;
 };
@@ -1386,19 +1372,15 @@ public:
         context->setFillColor(kBackground);
         context->drawRect(r, kDrawFilled);
 
-        context->setFont(fontTitle);
-        context->setFontColor(kText);
-        context->drawString("YARRR GNOME", CRect(18, 6, 198, 36), kLeftText);
-
         const CRect panels[] = {
-            {16, 142, 386, 356},     // Yard 1
-            {394, 142, 764, 356},    // Yard 2
-            {772, 142, 984, 356},    // Oscillator / Mix
-            {16, 362, 492, 526},     // LFO 1
-            {508, 362, 984, 526},    // LFO 2
-            {16, 532, 500, 694},     // Filter
-            {510, 532, 716, 694},    // Amp Envelope
-            {726, 532, 984, 694}     // Output
+            {16, 142, 386, 416},     // Yard 1
+            {394, 142, 764, 416},    // Yard 2
+            {772, 142, 984, 416},    // Oscillator / Mix
+            {16, 362 + kRowShift, 492, 526 + kRowShift},     // LFO 1
+            {508, 362 + kRowShift, 984, 526 + kRowShift},    // LFO 2
+            {16, 532 + kRowShift, 500, 694 + kRowShift},     // Filter
+            {510, 532 + kRowShift, 716, 694 + kRowShift},    // Amp Envelope
+            {726, 532 + kRowShift, 984, 694 + kRowShift}     // Output
         };
         const char* titles[] = {
             "YARD 1", "YARD 2", "OSCILLATOR / MIX",
@@ -1420,12 +1402,12 @@ public:
 
         context->setFont(fontLabel);
         context->setFontColor(kDimText);
-        context->drawString("START", CRect(24, 170, 62, 192), kLeftText);
-        context->drawString("START", CRect(402, 170, 440, 192), kLeftText);
-        context->drawString("END", CRect(24, 198, 62, 220), kLeftText);
-        context->drawString("END", CRect(402, 198, 440, 220), kLeftText);
-        context->drawString("SHAPE", CRect(30, 400, 88, 422), kLeftText);
-        context->drawString("SHAPE", CRect(522, 400, 580, 422), kLeftText);
+        context->drawString("START", CRect(24, 210, 62, 232), kLeftText);
+        context->drawString("START", CRect(402, 210, 440, 232), kLeftText);
+        context->drawString("END", CRect(24, 238, 62, 260), kLeftText);
+        context->drawString("END", CRect(402, 238, 440, 260), kLeftText);
+        context->drawString("SHAPE", CRect(30, 400 + kRowShift, 88, 422 + kRowShift), kLeftText);
+        context->drawString("SHAPE", CRect(522, 400 + kRowShift, 580, 422 + kRowShift), kLeftText);
 
         // Explicit LFO routing legends: destinations are defined in the LFO
         // panels so the six depth knobs are self-explanatory.
@@ -1436,9 +1418,18 @@ public:
         for (int lfo = 0; lfo < 2; ++lfo) {
             const CCoord left = panels[3 + lfo].left + 62;
             const CCoord right = panels[3 + lfo].right - 8;
-            context->drawString(kRouteLine1, CRect(left, 366, right, 380), kLeftText);
-            context->drawString(kRouteLine2, CRect(left, 380, right, 394), kLeftText);
+            context->drawString(kRouteLine1, CRect(left, 366 + kRowShift, right, 380 + kRowShift), kLeftText);
+            context->drawString(kRouteLine2, CRect(left, 380 + kRowShift, right, 394 + kRowShift), kLeftText);
         }
+
+        // Footer strip: build/version credit line.
+        context->setFrameColor(kPanelBorder);
+        context->setLineWidth(1.f);
+        context->drawLine(CPoint(16, 754), CPoint(kEditorWidth - 16, 754));
+        context->setFont(fontLabel);
+        context->setFontColor(kDimText);
+        context->drawString("YARRR GNOME alpha 0.1 by Rylan White - allhousemusic.com",
+                            CRect(0, 756, kEditorWidth, 770), kCenterText);
     }
 };
 
@@ -1464,8 +1455,8 @@ YarrrGnomeEditor::~YarrrGnomeEditor() {
     genScopes_[0] = nullptr;
     genScopes_[1] = nullptr;
     gnome_ = nullptr;
-    hintBubble_ = nullptr;
-    jumpRow_ = nullptr;
+    gnomeGroups_[0] = nullptr;
+    gnomeGroups_[1] = nullptr;
 }
 
 bool PLUGIN_API YarrrGnomeEditor::open(void* parent, const PlatformType& platformType) {
@@ -1487,8 +1478,8 @@ void PLUGIN_API YarrrGnomeEditor::close() {
     genScopes_[0] = nullptr;
     genScopes_[1] = nullptr;
     gnome_ = nullptr;
-    hintBubble_ = nullptr;
-    jumpRow_ = nullptr;
+    gnomeGroups_[0] = nullptr;
+    gnomeGroups_[1] = nullptr;
     if (frame) {
         frame->forget();
         frame = nullptr;
@@ -1510,35 +1501,22 @@ void YarrrGnomeEditor::buildUI() {
     if (!frame) return;
     frame->addView(new BackgroundView(CRect(0, 0, kEditorWidth, kEditorHeight)));
 
-    // Header strip, left to right: title (drawn by the background), the
-    // JUMP / SCURRY / CAT randomization buttons, the jumping gnome row driven
-    // by master output peak, the two per-generator output scopes, and the
-    // red-eyed output gnome at the top-right (with the knob-drag hint tooltip).
-    frame->addView(new ActionButton(CRect(204, 12, 262, 36), "JUMP", kColorA,
+    // Header strip, left to right: two 8-gnome groups (Yard 1 with red hats,
+    // Yard 2 with blue hats) aligned above their generator panels, the
+    // JUMP / SCURRY / CAT randomization buttons, and the red-eyed output gnome
+    // at the top-right.
+    gnomeGroups_[0] = new JumpGnomeGroup(CRect(16, 2, 386, 46), typedController_, 0, kHatRed);
+    frame->addView(gnomeGroups_[0]);
+    gnomeGroups_[1] = new JumpGnomeGroup(CRect(394, 2, 764, 46), typedController_, 1, kHatBlue);
+    frame->addView(gnomeGroups_[1]);
+    frame->addView(new ActionButton(CRect(772, 12, 822, 36), "JUMP", kColorA,
                                     [this]() { randomizeJump(); }));
-    frame->addView(new ActionButton(CRect(266, 12, 338, 36), "SCURRY", kAccent,
+    frame->addView(new ActionButton(CRect(826, 12, 878, 36), "SCURRY", kAccent,
                                     [this]() { randomizeScurry(); }));
-    frame->addView(new ActionButton(CRect(342, 12, 390, 36), "CAT", kColorB,
+    frame->addView(new ActionButton(CRect(882, 12, 916, 36), "CAT", kColorB,
                                     [this]() { randomizeCat(); }));
-    jumpRow_ = new JumpRowView(CRect(402, 4, 574, 44));
-    frame->addView(jumpRow_);
-    genScopes_[0] = new GeneratorScope(CRect(586, 4, 738, 44), typedController_, 0,
-                                       "YARD 1 OUT", kColorA);
-    frame->addView(genScopes_[0]);
-    genScopes_[1] = new GeneratorScope(CRect(744, 4, 896, 44), typedController_, 1,
-                                       "YARD 2 OUT", kColorB);
-    frame->addView(genScopes_[1]);
     gnome_ = new GnomeView(CRect(924, 0, 996, 46));
     frame->addView(gnome_);
-    hintBubble_ = new HintBubbleView(CRect(560, 0, 920, 46));
-    frame->addView(hintBubble_);
-    gnome_->setHoverCallback([this](bool hovered) {
-        gnomeHover_ = hovered;
-        if (!hovered) {
-            hoverTicks_ = 0;
-            if (hintBubble_) hintBubble_->setVisible(false);
-        }
-    });
     scope_ = new WaveScope(CRect(16, 48, 984, 136), controller, &currentParams_);
     frame->addView(scope_);
 
@@ -1562,28 +1540,32 @@ void YarrrGnomeEditor::buildUI() {
     static const char* const kFilterLabels[] = {"LP", "HP", "BP"};
     static const char* const kSyncLabels[] = {"Free", "Tempo"};
 
-    // Generators A and B: shape rows, knobs, and an inline pencil sub-editor
-    // for each generator's own drawable Custom waveform.
+    // Generators: in-panel output scope, shape rows, knobs, and an inline
+    // pencil sub-editor for each generator's own drawable Custom waveform.
     auto addGenerator = [&](int panelLeft, ParamID startShape, ParamID endShape,
                             ParamID morph, ParamID phase, ParamID blank,
                             CColor accent, int gen) {
+        genScopes_[gen] = new GeneratorScope(CRect(panelLeft + 8, 168, panelLeft + 362, 206),
+                                             typedController_, gen, "", accent);
+        frame->addView(genScopes_[gen]);
+
         const CCoord bx = panelLeft + 58;
-        addShapeButtons(bx, 170, startShape, 6, kGenShapeLabels, accent, 37, 39);
-        addShapeButtons(bx, 198, endShape, 6, kGenShapeLabels, accent, 37, 39);
+        addShapeButtons(bx, 210, startShape, 6, kGenShapeLabels, accent, 37, 39);
+        addShapeButtons(bx, 238, endShape, 6, kGenShapeLabels, accent, 37, 39);
         auto addCustomButton = [&](int y, ParamID id) {
             auto* btn = new ShapeButton(CRect(bx + 234, y, bx + 282, y + 22),
                                         controller, id, kCustom, "Custom", accent);
             frame->addView(btn);
             shapeButtons_.push_back(btn);
         };
-        addCustomButton(170, startShape);
-        addCustomButton(198, endShape);
+        addCustomButton(210, startShape);
+        addCustomButton(238, endShape);
 
         const CCoord kx = panelLeft + 8;
-        addKnob(CRect(kx, 224, kx + 70, 350), morph, "Morph", accent);
-        addKnob(CRect(kx + 72, 224, kx + 142, 350), phase, "Start Phase", accent);
-        addKnob(CRect(kx + 144, 224, kx + 214, 350), blank, "Blank", accent);
-        auto* pencil = new PencilEditor(CRect(panelLeft + 228, 224, panelLeft + 360, 350),
+        addKnob(CRect(kx, 266, kx + 70, 410), morph, "Morph", accent);
+        addKnob(CRect(kx + 72, 266, kx + 142, 410), phase, "Start Phase", accent);
+        addKnob(CRect(kx + 144, 266, kx + 214, 410), blank, "Blank", accent);
+        auto* pencil = new PencilEditor(CRect(panelLeft + 228, 266, panelLeft + 360, 410),
                                         typedController_, gen);
         frame->addView(pencil);
         pencilEditors_.push_back(pencil);
@@ -1592,25 +1574,25 @@ void YarrrGnomeEditor::buildUI() {
     addGenerator(394, pBStartShape, pBEndShape, pBMorph, pBPhase, pBBlank, kColorB, 1);
 
     // Oscillator / Mix
-    addKnob(CRect(828, 172, 928, 260), pBalance, "Yard 1 / 2 Balance", kAccent);
-    addKnob(CRect(781, 270, 828, 350), pCoarse, "Coarse");
-    addKnob(CRect(830, 270, 877, 350), pFine, "Fine");
-    addKnob(CRect(879, 270, 926, 350), pUnison, "Unison");
-    addKnob(CRect(928, 270, 975, 350), pUnisonDetune, "Spread");
+    addKnob(CRect(828, 180, 928, 268), pBalance, "Yard 1 / 2 Balance", kAccent);
+    addKnob(CRect(781, 296, 828, 400), pCoarse, "Coarse");
+    addKnob(CRect(830, 296, 877, 400), pFine, "Fine");
+    addKnob(CRect(879, 296, 926, 400), pUnison, "Unison");
+    addKnob(CRect(928, 296, 975, 400), pUnisonDetune, "Spread");
 
     // LFO 1 & LFO 2: second row, with explicit destination labels matching the
     // routing legend drawn in each panel header.
     auto addLfo = [&](int x0, ParamID rate, ParamID shape, ParamID sync,
                       ParamID toPitch, ParamID toCutoff, ParamID toAmp,
                       ParamID toMorphA, ParamID toMorphB, ParamID toBalance) {
-        addShapeButtons(x0 + 84, 400, shape, 4, kLfoShapeLabels, kAccent, 52, 56);
-        addShapeButtons(x0 + 346, 400, sync, 2, kSyncLabels, kAccent, 56, 60);
+        addShapeButtons(x0 + 84, 400 + kRowShift, shape, 4, kLfoShapeLabels, kAccent, 52, 56);
+        addShapeButtons(x0 + 346, 400 + kRowShift, sync, 2, kSyncLabels, kAccent, 56, 60);
         const char* names[] = {"Rate", "To Pitch", "To Filter", "To Amp",
                                "To Morph 1", "To Morph 2", "To Balance"};
         const ParamID ids[] = {rate, toPitch, toCutoff, toAmp, toMorphA, toMorphB, toBalance};
         for (int i = 0; i < 7; ++i) {
             const CCoord x = x0 + 8 + i * 66;
-            addKnob(CRect(x, 426, x + 64, 524), ids[i], names[i]);
+            addKnob(CRect(x, 426 + kRowShift, x + 64, 524 + kRowShift), ids[i], names[i]);
         }
     };
     addLfo(16, pLfo1Rate, pLfo1Shape, pLfo1TempoSync,
@@ -1619,49 +1601,49 @@ void YarrrGnomeEditor::buildUI() {
            pLfo2ToPitch, pLfo2ToCutoff, pLfo2ToAmp, pLfo2ToMorphA, pLfo2ToMorphB, pLfo2ToBalance);
 
     // Filter: bottom row, left. Velocity-to-cutoff lives with the filter stage.
-    addShapeButtons(88, 536, pFilterType, kNumFilterTypes, kFilterLabels, kAccent, 44, 48);
+    addShapeButtons(88, 536 + kRowShift, pFilterType, kNumFilterTypes, kFilterLabels, kAccent, 44, 48);
     {
-        auto* toggle = new ToggleButton(CRect(320, 536, 480, 556), controller,
+        auto* toggle = new ToggleButton(CRect(320, 536 + kRowShift, 480, 556 + kRowShift), controller,
                                         pFilterKeyTrackInvert, "KEY TRACKING INVERT", kAccent);
         frame->addView(toggle);
         toggleButtons_.push_back(toggle);
     }
-    addKnob(CRect(26, 562, 114, 626), pFilterCutoff, "Cutoff");
-    addKnob(CRect(120, 562, 208, 626), pFilterResonance, "Reso");
-    addKnob(CRect(214, 562, 302, 626), pFilterEnvAmount, "Env Amt");
-    addKnob(CRect(308, 562, 396, 626), pFilterKeyTrack, "Key Trk");
-    addKnob(CRect(402, 562, 490, 626), pVelToCutoff, "Vel Cutoff");
-    addKnob(CRect(42, 628, 142, 692), pFilterAttack, "F Attack");
-    addKnob(CRect(152, 628, 252, 692), pFilterDecay, "F Decay");
-    addKnob(CRect(262, 628, 362, 692), pFilterSustain, "F Sustain");
-    addKnob(CRect(372, 628, 472, 692), pFilterRelease, "F Release");
+    addKnob(CRect(26, 562 + kRowShift, 114, 626 + kRowShift), pFilterCutoff, "Cutoff");
+    addKnob(CRect(120, 562 + kRowShift, 208, 626 + kRowShift), pFilterResonance, "Reso");
+    addKnob(CRect(214, 562 + kRowShift, 302, 626 + kRowShift), pFilterEnvAmount, "Env Amt");
+    addKnob(CRect(308, 562 + kRowShift, 396, 626 + kRowShift), pFilterKeyTrack, "Key Trk");
+    addKnob(CRect(402, 562 + kRowShift, 490, 626 + kRowShift), pVelToCutoff, "Vel Cutoff");
+    addKnob(CRect(42, 628 + kRowShift, 142, 692 + kRowShift), pFilterAttack, "F Attack");
+    addKnob(CRect(152, 628 + kRowShift, 252, 692 + kRowShift), pFilterDecay, "F Decay");
+    addKnob(CRect(262, 628 + kRowShift, 362, 692 + kRowShift), pFilterSustain, "F Sustain");
+    addKnob(CRect(372, 628 + kRowShift, 472, 692 + kRowShift), pFilterRelease, "F Release");
 
     // Amp envelope: bottom row, immediately left of OUTPUT.
-    addKnob(CRect(520, 562, 580, 626), pAmpAttack, "Attack");
-    addKnob(CRect(583, 562, 643, 626), pAmpDecay, "Decay");
-    addKnob(CRect(646, 562, 706, 626), pAmpSustain, "Sustain");
-    addKnob(CRect(547, 628, 607, 692), pAmpRelease, "Release");
-    addKnob(CRect(619, 628, 679, 692), pVelToAmp, "Vel -> Amp");
+    addKnob(CRect(520, 562 + kRowShift, 580, 626 + kRowShift), pAmpAttack, "Attack");
+    addKnob(CRect(583, 562 + kRowShift, 643, 626 + kRowShift), pAmpDecay, "Decay");
+    addKnob(CRect(646, 562 + kRowShift, 706, 626 + kRowShift), pAmpSustain, "Sustain");
+    addKnob(CRect(547, 628 + kRowShift, 607, 692 + kRowShift), pAmpRelease, "Release");
+    addKnob(CRect(619, 628 + kRowShift, 679, 692 + kRowShift), pVelToAmp, "Vel -> Amp");
 
     // OUTPUT: bottom-right. Master fader, stereo peak-hold VU, real-time output
     // scope, end-of-chain wave shaper (Drive + Soft/Hard/Fold), and the
     // switchable HARD LIMIT brickwall ceiling.
-    masterFader_ = new Fader(CRect(736, 562, 780, 690), controller, pMasterVolume, "Master", kAccent);
+    masterFader_ = new Fader(CRect(736, 562 + kRowShift, 780, 690 + kRowShift), controller, pMasterVolume, "Master", kAccent);
     frame->addView(masterFader_);
-    vuMeter_ = new VuMeter(CRect(786, 562, 850, 690));
+    vuMeter_ = new VuMeter(CRect(786, 562 + kRowShift, 850, 690 + kRowShift));
     frame->addView(vuMeter_);
-    outputScope_ = new OutputScope(CRect(856, 562, 974, 614), typedController_);
+    outputScope_ = new OutputScope(CRect(856, 562 + kRowShift, 974, 614 + kRowShift), typedController_);
     frame->addView(outputScope_);
-    addKnob(CRect(852, 618, 908, 690), pOutputDrive, "Drive", kAccent);
+    addKnob(CRect(852, 618 + kRowShift, 908, 690 + kRowShift), pOutputDrive, "Drive", kAccent);
     static const char* const kOutputShapeLabels[] = {"Soft", "Hard", "Fold"};
     for (int i = 0; i < kNumOutputShapes; ++i) {
-        auto* btn = new ShapeButton(CRect(914, 620 + i * 24, 974, 620 + i * 24 + 20),
+        auto* btn = new ShapeButton(CRect(914, 620 + kRowShift + i * 24, 974, 620 + kRowShift + i * 24 + 20),
                                     controller, pOutputShape, i, kOutputShapeLabels[i], kAccent);
         frame->addView(btn);
         shapeButtons_.push_back(btn);
     }
     {
-        auto* toggle = new ToggleButton(CRect(854, 536, 974, 556), controller,
+        auto* toggle = new ToggleButton(CRect(854, 536 + kRowShift, 974, 556 + kRowShift), controller,
                                         pOutputLimiter, "HARD LIMIT", kAccent);
         frame->addView(toggle);
         toggleButtons_.push_back(toggle);
@@ -1693,18 +1675,13 @@ void YarrrGnomeEditor::refreshControls() {
     const float masterPeak = std::max(peakL, peakR);
     if (vuMeter_) vuMeter_->update(peakL, peakR);
     if (gnome_) gnome_->setOutputLevel(masterPeak);
-    if (jumpRow_) jumpRow_->setOutputLevel(masterPeak);
+    for (auto* group : gnomeGroups_) {
+        if (group) group->tick();
+    }
     if (outputScope_) outputScope_->pull();
     for (auto* genScope : genScopes_) {
         if (genScope) genScope->pull();
     }
-
-    // Hovering the red-eyed gnome reveals the knob-drag hint after a short delay
-    // (idle ticks at 50 Hz, so 30 ticks = 600 ms).
-    if (gnomeHover_ && hintBubble_ && !hintBubble_->isVisible()) {
-        if (++hoverTicks_ >= 30) hintBubble_->setVisible(true);
-    }
-
     if (scopeDirty && scope_) scope_->setDirty(true);
 }
 
