@@ -51,7 +51,7 @@ The preview scope at the top shows the composite Yard 1 + Yard 2 average plus in
 - **`SCURRY`**: randomizes all LFO 1 and LFO 2 parameters (rate, shape, tempo sync, and every destination depth).
 - **`CAT`**: randomizes the filter section (type, cutoff, resonance, env amount, key tracking + invert, filter ADSR, velocity-to-cutoff).
 
-A footer line at the very bottom reads: *YARRR GNOME alpha 0.1 by Rylan White - allhousemusic.com*.
+A footer line at the very bottom reads: *YARRR GNOME beta by Rylan White - allhousemusic.com*.
 
 ## Output stage
 

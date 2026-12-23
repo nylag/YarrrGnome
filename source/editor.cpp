@@ -1652,7 +1652,7 @@ public:
         context->drawLine(CPoint(16, 754), CPoint(kEditorWidth - 16, 754));
         context->setFont(fontLabel);
         context->setFontColor(kDimText);
-        context->drawString("YARRR GNOME alpha 0.1 by Rylan White - allhousemusic.com",
+        context->drawString("YARRR GNOME beta by Rylan White - allhousemusic.com",
                             CRect(0, 756, kEditorWidth, 770), kCenterText);
     }
 };
