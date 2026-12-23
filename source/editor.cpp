@@ -997,18 +997,39 @@ private:
         context->setLineWidth(1.f);
         context->drawLine(CPoint(cx, tr.top - 2), CPoint(cx, tr.bottom + 2));
 
-        CRect handle(hx - 3, tr.top - 4, hx + 3, tr.bottom + 4);
-        context->setFillColor(kText);
-        context->drawRect(handle, kDrawFilled);
-        context->setFrameColor(accent_);
-        context->setLineWidth(1.5f);
-        context->drawRect(handle, kDrawStroked);
+        drawHamster(context, hx, (tr.top + tr.bottom) * 0.5f);
+    }
+
+    // Tiny hamster that rides the horizontal fader track as its handle.
+    static void drawHamster(CDrawContext* context, CCoord cx, CCoord cy) {
+        // Body and head.
+        context->setFillColor(CColor(196, 150, 96));
+        context->drawEllipse(CRect(cx - 8, cy - 4, cx + 8, cy + 6), kDrawFilled);
+        context->setFillColor(CColor(218, 172, 112));
+        context->drawEllipse(CRect(cx - 6, cy - 8, cx + 6, cy + 4), kDrawFilled);
+        // Ears (with pink inner ear).
+        context->setFillColor(CColor(218, 172, 112));
+        context->drawEllipse(CRect(cx - 7, cy - 11, cx - 2, cy - 6), kDrawFilled);
+        context->drawEllipse(CRect(cx + 2, cy - 11, cx + 7, cy - 6), kDrawFilled);
+        context->setFillColor(CColor(232, 150, 150));
+        context->drawEllipse(CRect(cx - 6, cy - 10, cx - 3, cy - 7), kDrawFilled);
+        context->drawEllipse(CRect(cx + 3, cy - 10, cx + 6, cy - 7), kDrawFilled);
+        // Eyes and nose.
+        context->setFillColor(CColor(30, 24, 20));
+        context->drawEllipse(CRect(cx - 4, cy - 5, cx - 2, cy - 3), kDrawFilled);
+        context->drawEllipse(CRect(cx + 2, cy - 5, cx + 4, cy - 3), kDrawFilled);
+        context->setFillColor(CColor(232, 130, 130));
+        context->drawEllipse(CRect(cx - 1, cy - 2, cx + 1, cy), kDrawFilled);
+        // Feet.
+        context->setFillColor(CColor(170, 124, 78));
+        context->drawEllipse(CRect(cx - 6, cy + 4, cx - 1, cy + 7), kDrawFilled);
+        context->drawEllipse(CRect(cx + 1, cy + 4, cx + 6, cy + 7), kDrawFilled);
     }
 
     CRect trackRect() const {
         const CRect r = getViewSize();
         if (orientation_ == Orientation::kHorizontal) {
-            return CRect(r.left + 16.f, r.top + 14.f, r.right - 16.f, r.top + 22.f);
+            return CRect(r.left + 16.f, r.top + 18.f, r.right - 16.f, r.top + 30.f);
         }
         const CCoord cx = (r.left + r.right) * 0.5f;
         return CRect(cx - 5.f, r.top + 18.f, cx + 5.f, r.bottom - 18.f);
@@ -1772,13 +1793,13 @@ void YarrrGnomeEditor::buildUI() {
     // gnome gets the full box.
     gnome_ = new GnomeView(CRect(396, 102, 604, 416));
     frame->addView(gnome_);
-    balanceFader_ = new Fader(CRect(396, 104, 604, 130), controller, pBalance,
+    balanceFader_ = new Fader(CRect(396, 104, 604, 140), controller, pBalance,
                               "1 / 2 Balance", kAccent, Fader::Orientation::kHorizontal, true);
     frame->addView(balanceFader_);
-    addKnob(CRect(396, 244, 447, 336), pCoarse, "Coarse");
-    addKnob(CRect(448, 244, 499, 336), pFine, "Fine");
-    addKnob(CRect(500, 244, 551, 336), pUnison, "Unison");
-    addKnob(CRect(552, 244, 603, 336), pUnisonDetune, "Spread");
+    addKnob(CRect(396, 340, 447, 412), pCoarse, "Coarse");
+    addKnob(CRect(448, 340, 499, 412), pFine, "Fine");
+    addKnob(CRect(500, 340, 551, 412), pUnison, "Unison");
+    addKnob(CRect(552, 340, 603, 412), pUnisonDetune, "Spread");
 
     // Randomize buttons live in their own small pane between OSC/MIX and the
     // amp envelope.
